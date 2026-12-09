@@ -431,6 +431,90 @@ def test_outlier_distance_must_exceed_ten_times_accuracy():
     assert detect(ok, NOW)[0].issue == "location_outlier"
 
 
+# ------------------------------------------- invalid next to a junk outlier
+
+def test_invalid_gets_proposal_despite_nearby_outlier_photo():
+    # fixture trip/IMG_0017: the neighbours include a located photo that is
+    # itself an outlier (Paris); it must not make the neighbours "disagree"
+    paris = (48.85, 2.35)
+    assets = [mk("x0", -40, YOSEMITE), mk("o", -28, paris),
+              mk("x1", -18, near(YOSEMITE)), mk("p", 0, (95.5, YOSEMITE[1])),
+              mk("x2", 15, near(YOSEMITE, 0.001))]
+    fs = by_id(detect(assets, NOW))
+    assert fs["o"].issue == "location_outlier"
+    p = fs["p"]
+    assert p.issue == "location_invalid"
+    assert p.proposed is not None
+    assert p.proposed["lat"] == pytest.approx(YOSEMITE[0], abs=0.002)
+    assert p.confidence == 0.8
+    assert "out of range" in p.evidence and "nearby:" in p.evidence
+
+
+def test_missing_gets_proposal_despite_nearby_outlier_photo():
+    paris = (48.85, 2.35)
+    assets = [mk("x0", -40, YOSEMITE), mk("o", -28, paris),
+              mk("x1", -18, near(YOSEMITE)), mk("p", 0),
+              mk("x2", 15, near(YOSEMITE, 0.001))]
+    fs = by_id(detect(assets, NOW))
+    assert fs["p"].issue == "location_missing"
+    assert fs["o"].issue == "location_outlier"
+
+
+def test_invalid_unflagged_far_neighbour_still_blocks_proposal():
+    # a genuinely disagreeing (non-outlier) neighbour keeps the null proposal
+    far = (YOSEMITE[0] + 0.05, YOSEMITE[1])
+    assets = [mk("a", -5, YOSEMITE), mk("p", 0, (95.5, 10.0)), mk("b", 5, far)]
+    f = by_id(detect(assets, NOW))["p"]
+    assert f.proposed is None and f.confidence == 0.9
+
+
+# ------------------------------------------- cameras that never record GPS
+
+def test_missing_on_camera_that_never_records_location_is_capped():
+    assets = [mk("a", -5, YOSEMITE), mk("p", 0, cam="Canon PowerShot S95"),
+              mk("b", 5, YOSEMITE)]
+    f = detect(assets, NOW)[0]
+    assert f.issue == "location_missing" and f.asset_id == "p"
+    assert f.confidence == 0.5
+    assert f.evidence.endswith(
+        "(this camera never records location; inferred from other devices)")
+    assert f.proposed["lat"] == pytest.approx(YOSEMITE[0], abs=1e-6)
+
+
+def test_missing_cap_applies_below_threshold_confidence_unchanged():
+    # one-side evidence is already 0.6 -> 0.5; a 0.4 would stay (min, not set)
+    assets = [mk("a1", -12, YOSEMITE), mk("a2", -4, YOSEMITE),
+              mk("p", 0, cam="Canon PowerShot S95")]
+    assert detect(assets, NOW)[0].confidence == 0.5
+
+
+def test_missing_phone_that_lost_gps_keeps_confidence():
+    # the iPhone has located photos elsewhere in the scan, so it records GPS
+    assets = [mk("a", -5, YOSEMITE, cam="Pixel 7"), mk("p", 0, cam="iPhone 6"),
+              mk("b", 5, YOSEMITE, cam="Pixel 7"),
+              mk("far", 3 * 24 * 60, SF, cam="iPhone 6")]
+    f = [x for x in detect(assets, NOW) if x.asset_id == "p"][0]
+    assert f.confidence == 0.85
+    assert "never records" not in f.evidence
+
+
+def test_missing_gps_camera_check_uses_all_assets_not_just_trusted():
+    # the camera's only located photo is a screenshot-flagged one: still a
+    # device that records GPS
+    assets = [mk("a", -5, YOSEMITE, cam="Pixel 7"), mk("p", 0, cam="Canon X"),
+              mk("b", 5, YOSEMITE, cam="Pixel 7"),
+              mk("s", 5000, SF, cam="Canon X", screenshot=True)]
+    f = [x for x in detect(assets, NOW) if x.asset_id == "p"][0]
+    assert f.confidence == 0.85
+
+
+def test_invalid_findings_not_capped_for_gpsless_camera():
+    assets = [mk("a", -5, YOSEMITE), mk("p", 0, (0.0, 0.0), cam="Canon X"),
+              mk("b", 5, YOSEMITE)]
+    f = by_id(detect(assets, NOW))["p"]
+    assert f.issue == "location_invalid" and f.confidence == 0.8
+
+
 # ---------------------------------------------------------------- perf
 
 def test_perf_100k_assets():
