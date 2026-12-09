@@ -1,0 +1,378 @@
+"""Runs of photos from one camera whose clock is off by a constant amount.
+
+``date_mismatch`` says *this* photo disagrees with evidence about *this*
+photo. ``date_shifted`` says the opposite: a whole run from one camera agrees
+with itself and disagrees with the world by the same offset, which is what a
+wrong clock or a forgotten timezone looks like. Every asset in such a run gets
+a finding, all sharing one ``group``, so the owner can approve the run at once.
+
+Method A compares the run's dates against GPS time. Method C (below) uses file
+name sequence numbers. Standard library only; assets in, findings out.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from datetime import datetime, timedelta
+from statistics import median
+
+from .asset import Asset
+from .detect_dates import NO_DATE_SOURCES, _camera_name, proposed_date
+from .findings import Finding, make_finding
+from .timeutil import filename_date, fmt_dt, parse_dt
+
+# Two photos from the same camera more than this apart are different outings.
+RUN_GAP = 3 * 3600  # seconds
+
+# Method A: GPS agreement.
+GPS_MIN_DELTA = 300  # smaller differences are clock jitter, not a shift
+GPS_CLUSTER = 120  # how tightly the deltas must agree
+GPS_MIN_ASSETS = 3
+GPS_HIGH_CONFIDENCE = 10
+
+QUARTER_HOUR = 900  # timezones come in multiples of this
+MAX_UTC_OFFSET = 14 * 3600
+
+# Method C: file name sequence numbers.
+SEQ_CHAIN_GAP = 20  # consecutive numbers further apart than this split a chain
+BLOCK_GAP = 3 * 3600  # dates further apart than this start a new block
+SEQ_SLACK = 600  # tolerance either side of the neighbours' window
+NEIGHBOUR_WINDOW = 2 * 86400  # the neighbours must be within two days
+MAX_HOUR_SHIFT = 14 * 3600
+MAX_DAY_SHIFT = 366 * 86400
+
+
+# --------------------------------------------------------------------------
+# helpers
+# --------------------------------------------------------------------------
+
+
+def device_key(asset: Asset) -> str:
+    """One camera == one key: make and model as written, or ``"unknown"``."""
+
+    return f"{asset.make or ''} {asset.model or ''}".strip() or "unknown"
+
+
+def is_eligible(asset: Asset) -> bool:
+    """Can this asset's date say something about its camera's clock?"""
+
+    if not asset.date or parse_dt(asset.date) is None:
+        return False
+    if asset.date_source in NO_DATE_SOURCES:
+        return False
+    return not asset.is_screenshot and not asset.is_scan
+
+
+def runs_for(assets: list[Asset]) -> list[list[Asset]]:
+    """This device's eligible assets, in date order, split at gaps > 3 h."""
+
+    dated = [(parse_dt(a.date), a) for a in assets if is_eligible(a)]
+    dated.sort(key=lambda item: (item[0], item[1].asset_id))
+    runs: list[list[Asset]] = []
+    current: list[Asset] = []
+    previous = None
+    for dt, asset in dated:
+        if previous is not None and (dt - previous).total_seconds() > RUN_GAP:
+            runs.append(current)
+            current = []
+        current.append(asset)
+        previous = dt
+    if current:
+        runs.append(current)
+    return runs
+
+
+def group_id(device: str, first_asset_id: str, shift_seconds: int) -> str:
+    """Stable id tying together every finding from one shifted run."""
+
+    seed = f"{device}|{first_asset_id}|{shift_seconds}"
+    return "shift-" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
+
+
+def _fmt_offset_amount(seconds: float) -> str:
+    """``32400`` -> ``9h00m``, ``-1200`` -> ``20m`` (magnitude only)."""
+
+    total = int(round(abs(seconds)))
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    text = f"{hours}h{minutes:02d}m" if hours else f"{minutes}m"
+    return f"{text}{secs:02d}s" if secs else text
+
+
+def _fmt_shift(seconds: float) -> str:
+    """A correction as ``-9h00m`` / ``+0h20m``."""
+
+    sign = "-" if seconds < 0 else "+"
+    return f"{sign}{_fmt_offset_amount(seconds)}"
+
+
+def devices(assets: list[Asset]) -> dict[str, list[Asset]]:
+    """Eligible assets grouped by camera, keys in a stable order."""
+
+    grouped: dict[str, list[Asset]] = {}
+    for asset in assets:
+        if is_eligible(asset):
+            grouped.setdefault(device_key(asset), []).append(asset)
+    return {key: grouped[key] for key in sorted(grouped)}
+
+
+def _gps_delta(asset: Asset) -> float | None:
+    """How far the camera's clock runs ahead of GPS time, in seconds."""
+
+    dt = parse_dt(asset.date)
+    gps = parse_dt(asset.gps_utc)
+    if dt is None or gps is None:
+        return None
+    if asset.tz_offset is not None:
+        offset = timedelta(seconds=asset.tz_offset)
+        return (dt - (gps + offset)).total_seconds()
+
+    raw = (dt - gps).total_seconds()
+    steps = round(raw / QUARTER_HOUR)
+    guess = max(-MAX_UTC_OFFSET, min(MAX_UTC_OFFSET, steps * QUARTER_HOUR))
+    return raw - guess
+
+
+# --------------------------------------------------------------------------
+# method A: GPS time
+# --------------------------------------------------------------------------
+
+
+def _disagreeing_gps_deltas(run: list[Asset]) -> list[float]:
+    """Deltas for the run's photos whose clock and GPS time disagree."""
+
+    deltas = []
+    for asset in run:
+        if asset.kind == "video" or not asset.gps_utc:
+            continue
+        delta = _gps_delta(asset)
+        if delta is not None and abs(delta) > GPS_MIN_DELTA:
+            deltas.append(delta)
+    return deltas
+
+
+def _shift_from_gps(run: list[Asset]) -> int | None:
+    """The constant offset this run's GPS times imply, or None."""
+
+    deltas = _disagreeing_gps_deltas(run)
+    if len(deltas) < GPS_MIN_ASSETS:
+        return None
+    centre = median(deltas)
+    if any(abs(d - centre) > GPS_CLUSTER for d in deltas):
+        return None
+    shift = int(round(centre))
+    return shift or None
+
+
+def check_gps_shifts(assets: list[Asset]) -> list[Finding]:
+    """Method A over every device's runs."""
+
+    findings: list[Finding] = []
+    for device, group in devices(assets).items():
+        for run in runs_for(group):
+            shift = _shift_from_gps(run)
+            if shift is None:
+                continue
+            count = len(_disagreeing_gps_deltas(run))
+            confidence = 0.9 if count >= GPS_HIGH_CONFIDENCE else 0.85
+            side = "behind" if shift > 0 else "ahead of"
+            evidence = (
+                f"{count} of {len(run)} photos from {_camera_name(run[0])} in this "
+                f"run have GPS time {_fmt_offset_amount(shift)} {side} the clock; "
+                f"shifted by {_fmt_shift(-shift)}"
+            )
+            gid = group_id(device, run[0].asset_id, shift)
+            for asset in run:
+                dt = parse_dt(asset.date)
+                findings.append(
+                    make_finding(
+                        asset,
+                        "date",
+                        "date_shifted",
+                        proposed_date(asset, dt - timedelta(seconds=shift)),
+                        confidence,
+                        evidence,
+                        gid,
+                    )
+                )
+    return findings
+
+
+# --------------------------------------------------------------------------
+# method C: file sequence numbers
+# --------------------------------------------------------------------------
+
+_TRAILING_DIGITS = re.compile(r"(\d{3,})$")
+
+
+def seq_number(filename: str | None) -> int | None:
+    """The counter at the end of a camera's own file name, if it has one.
+
+    ``IMG_1234.JPG`` -> 1234, ``DSC01234.JPG`` -> 1234 (leading zeros count),
+    ``P1010001.JPG`` -> 1010001. Names that hold a date instead of a counter
+    give ``None``, and so do names with no trailing run of three or more
+    digits.
+    """
+
+    if not filename:
+        return None
+    if filename_date(filename) is not None:
+        return None
+    stem = os.path.splitext(os.path.basename(filename.replace("\\", "/")))[0]
+    match = _TRAILING_DIGITS.search(stem)
+    return int(match.group(1)) if match else None
+
+
+def _name(asset: Asset) -> str:
+    return asset.filename or os.path.basename(asset.path)
+
+
+def chains_for(assets: list[Asset]) -> list[list[Asset]]:
+    """Numbered assets in number order, split where the numbers jump."""
+
+    numbered = []
+    for asset in assets:
+        number = seq_number(asset.filename or "")
+        if number is not None and parse_dt(asset.date) is not None:
+            numbered.append((number, asset))
+    numbered.sort(key=lambda item: (item[0], item[1].asset_id))
+
+    chains: list[list[Asset]] = []
+    current: list[Asset] = []
+    previous: int | None = None
+    for number, asset in numbered:
+        if previous is not None and number - previous > SEQ_CHAIN_GAP:
+            chains.append(current)
+            current = []
+        current.append(asset)
+        previous = number
+    if current:
+        chains.append(current)
+    return chains
+
+
+def blocks_for(chain: list[Asset]) -> list[list[Asset]]:
+    """A chain split into stretches whose dates are within 3 h of each other."""
+
+    blocks: list[list[Asset]] = []
+    current: list[Asset] = []
+    previous: datetime | None = None
+    for asset in chain:
+        dt = parse_dt(asset.date)
+        if previous is not None and abs((dt - previous).total_seconds()) > BLOCK_GAP:
+            blocks.append(current)
+            current = []
+        current.append(asset)
+        previous = dt
+    if current:
+        blocks.append(current)
+    return blocks
+
+
+def _block_shift(
+    block: list[Asset], before: datetime, after: datetime
+) -> int | None:
+    """Smallest offset that moves every date in ``block`` into the window.
+
+    The offset is a whole number of hours within +/-14 h (a timezone or a
+    day-boundary slip) or a whole number of days within +/-366 d. ``None``
+    when no such offset fits.
+    """
+
+    dates = [parse_dt(a.date) for a in block]
+    low = int(round((max(dates) - after).total_seconds()))  # shift >= low
+    high = int(round((min(dates) - before).total_seconds()))  # shift <= high
+    if low > high:
+        return None
+
+    hours = range(-MAX_HOUR_SHIFT // 3600, MAX_HOUR_SHIFT // 3600 + 1)
+    days = range(-MAX_DAY_SHIFT // 86400, MAX_DAY_SHIFT // 86400 + 1)
+    candidates = {n * 3600 for n in hours} | {n * 86400 for n in days}
+    for shift in sorted(candidates - {0}, key=lambda s: (abs(s), s)):
+        if low <= shift <= high:
+            return shift
+    return None
+
+
+def check_sequence_shifts(assets: list[Asset]) -> list[Finding]:
+    """Method C: a block numbered between two others but dated outside them."""
+
+    findings: list[Finding] = []
+    for device, group in devices(assets).items():
+        for chain in chains_for(group):
+            blocks = blocks_for(chain)
+            for index in range(1, len(blocks) - 1):
+                finding = _block_finding(
+                    device, blocks[index - 1], blocks[index], blocks[index + 1]
+                )
+                findings.extend(finding)
+    return findings
+
+
+def _block_finding(
+    device: str,
+    before: list[Asset],
+    block: list[Asset],
+    after: list[Asset],
+) -> list[Finding]:
+    first, last = before[-1], after[0]
+    before_date = parse_dt(first.date)
+    after_date = parse_dt(last.date)
+
+    # The neighbours have to describe one stretch of time themselves.
+    gap = (after_date - before_date).total_seconds()
+    if gap < 0 or gap > NEIGHBOUR_WINDOW:
+        return []
+
+    block_dates = [parse_dt(a.date) for a in block]
+    outside = (
+        parse_dt(block[0].date) < before_date - timedelta(seconds=SEQ_SLACK)
+        or parse_dt(block[-1].date) > after_date + timedelta(seconds=SEQ_SLACK)
+    )
+    if not outside or len(block) >= len(before) + len(after):
+        return []
+
+    shift = _block_shift(block, before_date, after_date)
+    dates = f"{fmt_dt(min(block_dates))}-{fmt_dt(max(block_dates))}"
+    evidence = (
+        f"photos {_name(block[0])}-{_name(block[-1])} are numbered between "
+        f"{_name(first)} ({fmt_dt(before_date)}) and {_name(last)} "
+        f"({fmt_dt(after_date)}) but dated {dates}"
+    )
+    gid = group_id(device, block[0].asset_id, shift or 0)
+
+    findings: list[Finding] = []
+    for asset in block:
+        dt = parse_dt(asset.date)
+        proposed = (
+            None if shift is None else proposed_date(asset, dt - timedelta(seconds=shift))
+        )
+        findings.append(
+            make_finding(
+                asset,
+                "date",
+                "date_shifted",
+                proposed,
+                0.75 if shift is not None else 0.6,
+                evidence,
+                gid,
+            )
+        )
+    return findings
+
+
+# --------------------------------------------------------------------------
+# entry point
+# --------------------------------------------------------------------------
+
+
+def check_shifts(assets: list[Asset]) -> list[Finding]:
+    """``date_shifted`` findings; at most one per asset, GPS time first."""
+
+    findings = check_gps_shifts(assets)
+    claimed = {f.asset_id for f in findings}
+    rest = [a for a in assets if a.asset_id not in claimed]
+    findings.extend(check_sequence_shifts(rest))
+    return findings
