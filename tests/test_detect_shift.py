@@ -13,6 +13,7 @@ from photofix.detect_shift import (
     group_id,
     runs_for,
     seq_number,
+    sets_its_own_clock,
 )
 
 HOUR = 3600
@@ -174,11 +175,16 @@ def test_each_device_is_shifted_on_its_own():
 # --------------------------------------------------------------------------
 
 
-def _numbered(entries, make="Canon", model="PowerShot S95"):
-    """``entries`` of (sequence number, date) as photos from one camera."""
+def _numbered(entries, make="Canon", model="PowerShot S95", tz=None):
+    """``entries`` of (sequence number, date[, offset]) as photos from one camera.
+
+    ``tz`` is the UTC offset every asset gets; a per-entry third element wins.
+    """
 
     assets = []
-    for number, dt in entries:
+    for entry in entries:
+        number, dt = entry[0], entry[1]
+        offset = entry[2] if len(entry) > 2 else tz
         name = f"IMG_{number:04d}.JPG"
         assets.append(
             Asset(
@@ -188,6 +194,7 @@ def _numbered(entries, make="Canon", model="PowerShot S95"):
                 make=make,
                 model=model,
                 date=dt.isoformat(timespec="seconds"),
+                tz_offset=offset,
                 date_source="exif",
             )
         )
@@ -381,6 +388,122 @@ def test_sequence_shifts_are_per_camera():
     # The same numbers on another camera say nothing about this one.
     nikon = _numbered(_hourly(day + timedelta(hours=10), 1, 20), make="Nikon")
     assert len(check_shifts(canon + nikon)) == 3
+
+
+def test_a_trip_abroad_is_in_order_once_offsets_are_subtracted():
+    """A real library: New Zealand photos out of order only in local time."""
+
+    entries = [
+        (4121, datetime(2019, 12, 31, 14, 50, 20), -8 * HOUR),
+        (4122, datetime(2019, 12, 31, 15, 20, 20), -8 * HOUR),
+        (4123, datetime(2019, 12, 31, 15, 50, 20), -8 * HOUR),
+        # Two photos taken in New Zealand (+13:00) whose UTC instants sit
+        # exactly where their numbers say they should.
+        (4124, datetime(2020, 1, 1, 16, 23, 19), 13 * HOUR),
+        (4125, datetime(2020, 1, 1, 16, 25, 41), 13 * HOUR),
+        (4133, datetime(2020, 1, 1, 13, 1, 4), -8 * HOUR),
+        (4134, datetime(2020, 1, 1, 13, 31, 4), -8 * HOUR),
+    ]
+    assert check_shifts(_numbered(entries, make="Apple", model="iPhone 11")) == []
+
+    # Read as plain local time the same photos look like a block that is hours
+    # out of place, which is the false alarm this brief is about.
+    naive = _numbered([(n, d) for n, d, _ in entries], make="Apple", model="iPhone 11")
+    assert sorted(f.asset_id for f in check_shifts(naive)) == [
+        "IMG_4124.JPG",
+        "IMG_4125.JPG",
+    ]
+
+
+def test_offsets_are_subtracted_before_comparing_with_neighbours():
+    """Two offsets out of seven: too few to excuse the device, enough to use."""
+
+    entries = [
+        (1, datetime(2020, 1, 1, 10, 0), None),
+        (2, datetime(2020, 1, 1, 11, 0), None),
+        (3, datetime(2020, 1, 1, 12, 0), None),
+        # 03:00 and 04:00 UTC on the 1st, written as +13:00 wall clock.
+        (4, datetime(2020, 1, 2, 5, 0), 13 * HOUR),
+        (5, datetime(2020, 1, 2, 6, 0), 13 * HOUR),
+        (6, datetime(2020, 1, 1, 21, 0), None),
+        (7, datetime(2020, 1, 1, 22, 0), None),
+    ]
+    phone = _numbered(entries, make="Apple", model="iPhone 11")
+    assert check_shifts(phone) == []
+
+    # Read as local time the same block is nine hours too late, and is found.
+    naive = _numbered(
+        [(n, d) for n, d, _ in entries], make="Apple", model="iPhone 11"
+    )
+    findings = check_shifts(naive)
+    assert sorted(f.asset_id for f in findings) == [
+        "IMG_0004.JPG",
+        "IMG_0005.JPG",
+    ]
+
+
+def test_camera_block_shifted_by_nine_hours_is_still_found():
+    """No offsets anywhere: judged exactly as it always was."""
+
+    day = datetime(2011, 7, 4)
+    assets = _numbered(
+        _hourly(day + timedelta(hours=10), 1, 10)  # IMG_0001..0010, 10:00-19:00
+        + [  # numbered next, but about 9h too early
+            (11, day + timedelta(hours=10, minutes=30)),
+            (12, day + timedelta(hours=11, minutes=30)),
+            (13, day + timedelta(hours=12, minutes=30)),
+        ]
+        + _hourly(day + timedelta(hours=22), 14, 7)  # IMG_0014..0020, 22:00 on
+    )
+    assert all(a.tz_offset is None for a in assets)
+
+    findings = check_shifts(assets)
+    assert sorted(f.asset_id for f in findings) == [
+        "IMG_0011.JPG",
+        "IMG_0012.JPG",
+        "IMG_0013.JPG",
+    ]
+    by_asset = {f.asset_id: f for f in findings}
+    assert by_asset["IMG_0011.JPG"].proposed == {"date": "2011-07-04T19:30:00"}
+    assert by_asset["IMG_0013.JPG"].proposed == {"date": "2011-07-04T21:30:00"}
+    assert findings[0].evidence == (
+        "photos IMG_0011.JPG-IMG_0013.JPG are numbered between "
+        "IMG_0010.JPG (2011-07-04T19:00:00) and IMG_0014.JPG "
+        "(2011-07-04T22:00:00) but dated 2011-07-04T10:30:00-"
+        "2011-07-04T12:30:00"
+    )
+
+
+def test_devices_that_set_their_own_clock_are_left_out_of_method_c():
+    """Network-time dates mean the numbers add nothing GPS time does not say."""
+
+    day = datetime(2020, 1, 4)
+    entries = (
+        _hourly(day + timedelta(hours=10), 1, 10)
+        + [(11, day + timedelta(hours=10, minutes=30)),
+           (12, day + timedelta(hours=11, minutes=30)),
+           (13, day + timedelta(hours=12, minutes=30))]
+        + _hourly(day + timedelta(hours=22), 14, 7)
+    )
+
+    # The same shape of block a camera would be reported for.
+    assert len(check_shifts(_numbered(entries))) == 3
+    phone = _numbered(entries, make="Apple", model="iPhone 11", tz=-8 * HOUR)
+    assert check_shifts(phone) == []
+
+
+def test_more_than_half_with_offsets_means_a_self_setting_clock():
+    group = _canon_run(count=4, tz=None)
+    assert not sets_its_own_clock(group)
+
+    group[0].tz_offset = -8 * HOUR
+    assert not sets_its_own_clock(group)  # one of four
+    group[1].tz_offset = -8 * HOUR
+    assert not sets_its_own_clock(group)  # exactly half is not more than half
+    group[2].tz_offset = -8 * HOUR
+    assert sets_its_own_clock(group)  # three of four
+    assert sets_its_own_clock(_canon_run(count=1, tz=-8 * HOUR))
+    assert not sets_its_own_clock([])
 
 
 # --------------------------------------------------------------------------

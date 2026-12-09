@@ -45,6 +45,7 @@ BLOCK_MIN_ASSETS = 2  # one photo on its own is not a run
 SEQ_CHAIN_GAP = 20  # consecutive numbers further apart than this split a chain
 BLOCK_GAP = 3 * 3600  # dates further apart than this start a new block
 SEQ_SLACK = 600  # tolerance either side of the neighbours' window
+NETWORK_TIME_SHARE = 0.5  # known offsets above this share == self-setting clock
 NEIGHBOUR_WINDOW = 2 * 86400  # the neighbours must be within two days
 MAX_HOUR_SHIFT = 14 * 3600
 MAX_DAY_SHIFT = 366 * 86400
@@ -235,6 +236,38 @@ def _name(asset: Asset) -> str:
     return asset.filename or os.path.basename(asset.path)
 
 
+def comparable_date(asset: Asset) -> datetime | None:
+    """The moment to compare this asset at: UTC, or local without an offset.
+
+    A phone's ``date`` is wall clock where it was shot, so a trip to +13:00
+    makes perfectly ordered photos look out of order. Subtracting the known
+    offset compares instants instead of wall clocks; assets with no offset
+    have nothing better than their local time.
+    """
+
+    dt = parse_dt(asset.date)
+    if dt is None:
+        return None
+    if asset.tz_offset is not None:
+        return dt - timedelta(seconds=asset.tz_offset)
+    return dt
+
+
+def sets_its_own_clock(group: list[Asset]) -> bool:
+    """Does most of this device's output arrive with a known UTC offset?
+
+    Phones take their time from the network -- that is where the offsets come
+    from -- so their sequence numbers say nothing GPS time does not already
+    say, and travelling makes them actively misleading. Such devices are left
+    to method A.
+    """
+
+    if not group:
+        return False
+    known = sum(1 for asset in group if asset.tz_offset is not None)
+    return known > len(group) * NETWORK_TIME_SHARE
+
+
 def chains_for(assets: list[Asset]) -> list[list[Asset]]:
     """Numbered assets in number order, split where the numbers jump.
 
@@ -276,13 +309,17 @@ def chains_for(assets: list[Asset]) -> list[list[Asset]]:
 
 
 def blocks_for(chain: list[Asset]) -> list[list[Asset]]:
-    """A chain split into stretches whose dates are within 3 h of each other."""
+    """A chain split into stretches whose dates are within 3 h of each other.
+
+    The gaps are measured in UTC whenever the offset is known, so a flight
+    across the Pacific does not look like a break in the outing.
+    """
 
     blocks: list[list[Asset]] = []
     current: list[Asset] = []
     previous: datetime | None = None
     for asset in chain:
-        dt = parse_dt(asset.date)
+        dt = comparable_date(asset)
         if previous is not None and abs((dt - previous).total_seconds()) > BLOCK_GAP:
             blocks.append(current)
             current = []
@@ -303,7 +340,7 @@ def _block_shift(
     when no such offset fits.
     """
 
-    dates = [parse_dt(a.date) for a in block]
+    dates = [comparable_date(a) for a in block]
     low = int(round((max(dates) - after).total_seconds()))  # shift >= low
     high = int(round((min(dates) - before).total_seconds()))  # shift <= high
     if low > high:
@@ -324,10 +361,15 @@ def check_sequence_shifts(assets: list[Asset]) -> list[Finding]:
     Only blocks of two or more photos are judged, and only when an offset
     exists that would put the whole block between its neighbours; without
     such an offset there is nothing to propose, so nothing is reported.
+
+    Comparisons happen in UTC where the offset is known, and devices that set
+    their own clocks (``sets_its_own_clock``) are skipped entirely.
     """
 
     findings: list[Finding] = []
     for device, group in devices(assets).items():
+        if sets_its_own_clock(group):
+            continue
         for chain in chains_for(group):
             blocks = blocks_for(chain)
             for index in range(1, len(blocks) - 1):
@@ -348,18 +390,18 @@ def _block_finding(
         return []
 
     first, last = before[-1], after[0]
-    before_date = parse_dt(first.date)
-    after_date = parse_dt(last.date)
+    before_date = comparable_date(first)
+    after_date = comparable_date(last)
 
     # The neighbours have to describe one stretch of time themselves.
     gap = (after_date - before_date).total_seconds()
     if gap < 0 or gap > NEIGHBOUR_WINDOW:
         return []
 
-    block_dates = [parse_dt(a.date) for a in block]
+    block_dates = [comparable_date(a) for a in block]
     outside = (
-        parse_dt(block[0].date) < before_date - timedelta(seconds=SEQ_SLACK)
-        or parse_dt(block[-1].date) > after_date + timedelta(seconds=SEQ_SLACK)
+        block_dates[0] < before_date - timedelta(seconds=SEQ_SLACK)
+        or block_dates[-1] > after_date + timedelta(seconds=SEQ_SLACK)
     )
     if not outside or len(block) >= len(before) + len(after):
         return []
