@@ -16,3 +16,14 @@ Times are local (PST), 2026-12-08.
 - `DESIGN.md` (design doc, not code): module layout and interfaces for briefs.
 
 ## Worker tasks
+
+### T1 core (briefs/T1-core.md)
+- qwen/qwen4-35b-a3b, 16:21–16:27 (4.8 min), 1 round. Accepted as is.
+  88 tests pass. Reviewed model.py, filenames.py, findings.py in full; no fixes.
+
+### T2 scan (briefs/T2-scan.md)
+- qwen/qwen4-35b-a3b, 16:27–16:31 (4.7 min), 1 round. Accepted with a fix.
+  99 tests pass. Worker correctly noticed the exiftool `-@ ARGFILE` form.
+- Orchestrator fix (4 lines, scan_folder.py): videos read QuickTime
+  `CreateDate` (UTC) as local wall time via the photo path, and the fallback
+  looked up a nonexistent key `"QuickTime CreateDate"`. Fixed both.
