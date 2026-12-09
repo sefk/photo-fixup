@@ -160,3 +160,27 @@ added GPS removed), `undo` again -> 0. 200 tests pass.
   phone photos whose GPS stamp disagrees with the clock by odd amounts
   (3h 48m, 14h 52m) are stale GPS fixes, not clock errors; skipped (folder
   mode unchanged). Test confirmed to fail without the fix. 215 tests pass.
+
+### Library run 2 (user, 19:47–19:48)
+- With T10, T11 and the phone-clock fix: 96,938 assets, 12,950 findings,
+  16 s (exiftool cache warm). Matched the preview re-detected from
+  assets.jsonl exactly.
+- Sampled (metadata only): location outliers look real (a 37.4217,
+  -122.0829 default-location stamp between photos in Crete; 65,933 km/h
+  jumps); date_mismatch mostly date edits made in Photos (0.5);
+  date_missing 6,056, only 141 with a proposal. One bad group remained:
+  500 Nikon D5000 photos "5h behind", although that day has only 8 iPhone
+  photos. Signal B counted matched camera photos (310), not distinct
+  partner photos. Wrote briefs/T12-interleave-partners.md.
+
+### T12 interleave partners (briefs/T12-interleave-partners.md)
+- qwen/qwen4-35b-a3b, 19:49–19:53 (4.7 min, --thinking low), 1 round.
+  Accepted. The worker said honestly that its burst test also passes
+  without the new rule.
+- Orchestrator test (11 lines, test_detect_dates.py): 20 camera photos
+  packed around 4 phone photos; confirmed to fail without the rule.
+  217 tests pass; demo fixture still 1.0/1.0.
+- Re-detect from assets.jsonl: date_shifted 634 -> 48. The 500 D5000
+  photos now surface as date_mismatch: their EXIF says 2013-06-15 but
+  Photos shows 2009-01-02 (before the D5000 shipped), so the date was
+  changed in Photos. Reverting to EXIF is the plausible fix.
