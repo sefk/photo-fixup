@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from .asset import Asset
 from .detect_dates import check_dates
+from .detect_location import check_locations
 from .detect_shift import check_shifts
 from .findings import Finding
 
@@ -31,6 +32,9 @@ def run_all(assets: list[Asset]) -> list[Finding]:
     """Run every detector over ``assets`` and return the findings."""
 
     date_findings = check_dates(assets) + check_shifts(assets)
+    # A location finding is about coordinates, so it stands beside the asset's
+    # one date finding rather than competing with it.
+    location_findings = check_locations(assets)
 
     best: dict[str, Finding] = {}
     others: list[Finding] = []
@@ -42,5 +46,5 @@ def run_all(assets: list[Asset]) -> list[Finding]:
         if current is None or _rank(finding) < _rank(current):
             best[finding.asset_id] = finding
 
-    findings = list(best.values()) + others
+    findings = list(best.values()) + others + location_findings
     return sorted(findings, key=lambda f: f.id)
