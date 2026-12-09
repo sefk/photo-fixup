@@ -93,3 +93,20 @@ Times are local (PST), 2026-12-08.
   Accepted (visual check below). 183 tests pass. 719-line review.py:
   decisions store, CLI approve/reject/list, 127.0.0.1 web UI with filters,
   bulk-by-filter, neighbours strip, keyboard, thumbnails via magick/qlmanage.
+
+### T7 apply/undo (briefs/T7-apply.md)
+- qwen/qwen4-35b-a3b, 17:39–17:45 (6.0 min, --thinking low), 1 round.
+  Accepted with a fix. 199 tests pass from the worker.
+- Orchestrator fixes:
+  - apply.py (1 line): a dry run recorded findings already at their
+    proposed value in applied.json. Dry run now writes nothing. Added a
+    regression test (13 lines, test_apply.py) and confirmed it fails without
+    the fix.
+  - scan_folder.py (3 lines): files with no capture date took the file
+    mtime's offset (this computer's zone), which leaked into date_missing
+    proposals and would have been written as OffsetTimeOriginal.
+  - detect_dates.py (1 line): "possibly a time-zone error" only for
+    whole-hour differences up to 14 h (was shown for multi-day gaps).
+- 17:39 looked at the review UI in headless Chrome against a copy of the demo
+  outputs whose asset paths were blanked, so every thumbnail was the
+  "no preview" placeholder (no photo pixels viewed).

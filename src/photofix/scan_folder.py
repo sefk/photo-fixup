@@ -136,7 +136,9 @@ def asset_from_meta(root: str | os.PathLike, abs_path: str, meta: dict) -> Asset
         fmdt = parse_exif_datetime(fmd_raw)
         if fmdt is not None:
             date = fmdt
-            tz_offset = parse_offset(fmd_raw[19:].strip()) if fmd_raw and len(fmd_raw) > 19 else None
+            # The file time's offset is this computer's zone, not the
+            # capture's: keep it out so proposals don't inherit it.
+            tz_offset = None
             date_source = "file"
 
     # Screenshot / scan heuristics

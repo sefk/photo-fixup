@@ -5,6 +5,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from photofix import apply as apply_mod
 from photofix import review
 from photofix.analyze import run_analyze
 from photofix.findings import read_findings
@@ -38,7 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--out", required=True)
     p_apply.add_argument("--dry-run", action="store_true")
 
-    sub.add_parser("undo", help="restore values changed by apply")
+    p_undo = sub.add_parser("undo", help="restore values changed by apply")
+    p_undo.add_argument("--out", required=True)
+    p_undo.add_argument("--dry-run", action="store_true")
 
     return parser
 
@@ -56,8 +59,19 @@ def main(argv=None) -> int:
     if args.command == "review":
         return run_review(args)
 
+    if args.command in ("apply", "undo"):
+        return run_apply_undo(args)
+
     print("not implemented yet", file=sys.stderr)
     return 1
+
+
+def run_apply_undo(args) -> int:
+    counts = getattr(apply_mod, args.command)(args.out, dry_run=args.dry_run)
+    print(f"{args.command}: " + " ".join(f"{k}={v}" for k, v in counts.items()))
+    if counts.get("failed", 0):
+        return 1
+    return 0
 
 
 def run_review(args) -> int:

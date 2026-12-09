@@ -723,7 +723,7 @@ def find_mismatch(candidates: list[Asset], all_assets: list[Asset], now: datetim
                     evidence = (f"file name {a.filename} says {model.iso(fn_dt, a.tz_offset)} "
                                 f"but the shown date is {model.iso(a.date, a.tz_offset)}")
                     hours = round(diff_s / 3600)
-                    if hours > 0 and abs(diff_s - hours * 3600) <= 60:
+                    if 0 < hours <= 14 and abs(diff_s - hours * 3600) <= 60:
                         evidence += "; the difference is a whole number of hours, " \
                                     "possibly a time-zone error"
                     finding = _finding(a, "date_mismatch", fn_dt, 0.8, evidence)
