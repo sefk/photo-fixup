@@ -372,7 +372,13 @@ def _tz_label_only(a: Asset, err: timedelta | None) -> bool:
     number of hours (within 2 min) up to 14 h -- a time-zone interpretation --
     or a non-zero whole number of days (within 2 min): the GPS date-stamp bug.
     """
-    if err is None or a.date_source != "photos" or a.exif_date is None or a.date is None:
+    if err is None or a.date_source != "photos" or a.date is None:
+        return False
+    # In a real library, phone GPS stamps are often stale fixes (odd offsets
+    # like 3h 48m) while the phone's own clock is network time: trust it.
+    if _is_phone_make(a.make):
+        return True
+    if a.exif_date is None:
         return False
     if abs((a.exif_date - a.date).total_seconds()) > 120:
         return False

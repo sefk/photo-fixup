@@ -642,3 +642,16 @@ def test_detect_20k_assets_across_three_devices_is_fast():
     start = time.monotonic()
     findings = detect(assets, NOW)
     assert time.monotonic() - start < 10
+
+
+def test_library_phone_gps_disagreement_is_not_a_finding():
+    # Library phone photos: a stale GPS stamp, not a wrong clock.
+    base = datetime(2014, 6, 1, 10, 0, 0)
+    assets = [mk(name=f"IMG_{i:04d}.JPG", date=base + timedelta(minutes=i),
+                 tz_offset=-25200, date_source="photos",
+                 exif_date=base + timedelta(minutes=i), make="Apple",
+                 model="iPhone 5",
+                 gps_utc=base + timedelta(minutes=i, hours=7) - timedelta(hours=3, minutes=48),
+                 lat=37.4, lon=-122.1)
+              for i in range(5)]
+    assert [f for f in detect(assets, NOW_LATER) if f.category == "date"] == []

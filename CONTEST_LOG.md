@@ -156,3 +156,7 @@ added GPS removed), `undo` again -> 0. 200 tests pass.
   Accepted as is. 214 tests pass; demo fixture still 1.0/1.0. The worker
   noted honestly that the new contrast test also passes without the new
   rule.
+- Orchestrator fix (4 lines detect_dates.py + 13 lines test): library-mode
+  phone photos whose GPS stamp disagrees with the clock by odd amounts
+  (3h 48m, 14h 52m) are stale GPS fixes, not clock errors; skipped (folder
+  mode unchanged). Test confirmed to fail without the fix. 215 tests pass.
