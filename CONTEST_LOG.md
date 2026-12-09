@@ -35,3 +35,4 @@ Times are local (PST), 2026-12-08.
 | brief | model | start | end | min | rounds | outcome | my fixes |
 |---|---|---|---|---|---|---|---|
 | B8 scan-library | haiku | 16:25 | 16:27 | 1.3 | 1 | accepted; 9 tests pass, real snapshot 96,938 assets in ~1 s | none |
+| B1 scan-folder | sonnet | 16:25 | 16:27 | 2.0 | 1 | accepted; 30 tests pass; uses Composite GPS for signed coords | none |
