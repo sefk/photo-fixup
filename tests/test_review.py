@@ -264,6 +264,30 @@ def test_default_view_shows_everything():
     assert "assets_scanned" in page_html and "summary.assets ??" not in page_html
 
 
+def test_null_proposal_only_marks_the_findings_own_fields():
+    """Regression: `proposed: null` must not call every row a manual fix."""
+
+    from photofix import review_server
+
+    page = review_server.page_html()
+    assert "CATEGORY_FIELDS" in page and 'date: ["date"]' in page
+    assert 'location: ["lat", "lon"]' in page
+    assert "affectedKeys(finding)" in page
+    # rows outside the finding's category fall back to "unchanged"
+    assert page.count('color:var(--muted)">unchanged</span>') >= 2
+
+
+def test_narrow_layout_does_not_overflow():
+    """Regression: the phone-width rules that stopped the sideways scroll."""
+
+    from photofix import review_server
+
+    page = review_server.page_html()
+    for rule in ("table-layout: fixed", "word-break: break-word",
+                 ".card > * { min-width: 0; }", "max-width: 100%"):
+        assert rule in page, rule
+
+
 def test_page_is_self_contained(client):
     status, body = client("GET", "/")
     html = body.decode("utf-8")

@@ -25,6 +25,7 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 | 9 | 06-review | qwen3.8-flash-next@q8_0 | 18:42 | 23 | 1 | accepted (267 tests). I killed its review server process at 19:11: the worker had started `photofix review` in the foreground and sat blocked on it for 9 min | none (process kill only) |
 | 10 | 11-seq-tz | qwen3.8-flash-next@q8_0 | 19:22 | 10 | 1 | accepted as is (272 tests) | none |
 | 11 | 06-feedback-1 (session of task 9) | qwen3.8-flash-next@q8_0 | 19:33 | 2 | 2nd round of 06 | accepted. Sent back because my screenshot showed "0 of 6" findings: the status filter treated "any" as a status, and the summary chip read a wrong key | none |
+| 12 | 12-embedded-runs | qwen3.8-flash-next@q8_0 | 19:36 | 8 | 1 | accepted as is (281 tests) | none |
 
 ## Orchestrator-written code
 

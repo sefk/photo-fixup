@@ -31,10 +31,12 @@ h1 small { color: var(--muted); font-weight: 400; font-size: .78rem; }
 .chip b { font-weight: 650; }
 .filters { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .filters label { font-size: .78rem; color: var(--muted); display: flex; gap: .25rem;
-  align-items: center; }
+  align-items: center; min-width: 0; max-width: 100%; }
+.filters { min-width: 0; }
 select, input[type=text], input[type=number] { background: var(--card); color: var(--ink);
   border: 1px solid var(--line); border-radius: 6px; padding: .3rem .4rem; font-size: .85rem;
-  min-width: 0; }
+  min-width: 0; max-width: 100%; }
+button { max-width: 100%; overflow-wrap: anywhere; }
 input[type=search] { background: var(--card); color: var(--ink); border: 1px solid var(--line);
   border-radius: 6px; padding: .3rem .45rem; font-size: .85rem; flex: 1 1 9rem; min-width: 7rem; }
 input[type=number] { width: 6.5rem; }
@@ -51,11 +53,13 @@ button.primary { border-color: var(--accent); }
 .card { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--line);
   border-radius: 8px; padding: .6rem .7rem; margin-bottom: .55rem; display: grid; gap: .5rem;
   grid-template-columns: auto minmax(0, 1fr); }
+.card > * { min-width: 0; }
 .card.focused { outline: 2px solid var(--accent); outline-offset: 1px; }
 .card.approved { border-left-color: var(--good); }
 .card.rejected { border-left-color: var(--bad); }
-.thumb img, .thumb .ph { width: 96px; height: 96px; object-fit: cover; border-radius: 6px;
-  background: var(--thumb-bg); display: block; }
+.thumb { max-width: 100%; min-width: 0; }
+.thumb img, .thumb .ph { width: 96px; height: 96px; max-width: 100%; object-fit: cover;
+  border-radius: 6px; background: var(--thumb-bg); display: block; }
 .rowhead { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: .85rem; }
 .unknown { color: var(--warn); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
@@ -66,7 +70,8 @@ button.primary { border-color: var(--accent); }
 .issue { font-weight: 650; }
 .conf { color: var(--muted); }
 .evidence { margin: .2rem 0 0; font-size: .84rem; color: var(--ink); overflow-wrap: anywhere; }
-table.values { border-collapse: collapse; font-size: .8rem; width: 100%; max-width: 34rem; }
+table.values { border-collapse: collapse; font-size: .8rem; width: 100%; max-width: 34rem;
+  table-layout: fixed; word-break: break-word; overflow-wrap: anywhere; }
 table.values th, table.values td { text-align: left; padding: .12rem .5rem .12rem 0;
   border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
 table.values th { color: var(--muted); font-weight: 500; width: 6.5rem; }
@@ -86,10 +91,19 @@ td.unknown { color: var(--warn); }
 kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 4px; padding: 0 .25rem;
   font-size: .72rem; }
 @media (max-width: 620px) {
-  .bulkbar { position: static; }
+  .bulkbar { position: static; flex-wrap: wrap; }
+  .bulkbar > * { max-width: 100%; }
   header { position: static; }
+  .filters { flex-wrap: wrap; }
+  .filters label { flex: 1 1 9rem; }
+  .filters input[type=search] { flex: 1 1 100%; }
+  select, input[type=text], input[type=number], input[type=search] { width: 100%; max-width: 100%; }
+  main { padding-left: .5rem; padding-right: .5rem; }
   .card { grid-template-columns: minmax(0, 1fr); }
-  .thumb img, .thumb .ph { width: 100%; max-width: 240px; height: auto; aspect-ratio: 1 / 1; }
+  .thumb img, .thumb .ph { width: 100%; max-width: 168px; height: auto; aspect-ratio: 1 / 1; }
+  table.values { font-size: .74rem; }
+  table.values th { width: 3.9rem; padding-right: .3rem; }
+  .nbitem, .nbitem img, .nbitem .ph { width: 84px; }
 }
 </style>
 </head>
@@ -232,6 +246,21 @@ function renderCounts() {
   $("bulk-reject").textContent = `Reject all ${view.length} shown`;
 }
 
+// Which table rows a finding is about. `category` is "date" or "location"
+// (SPEC); when it is missing the issue name says the same thing.
+const CATEGORY_FIELDS = { date: ["date"], location: ["lat", "lon"] };
+
+function affectedKeys(finding) {
+  const category = String(finding.category || "").toLowerCase();
+  if (CATEGORY_FIELDS[category]) return CATEGORY_FIELDS[category];
+  const issue = String(finding.issue || "").toLowerCase();
+  for (const name of Object.keys(CATEGORY_FIELDS)) {
+    if (issue.startsWith(name)) return CATEGORY_FIELDS[name];
+  }
+  if (issue.includes("rotat") || issue.includes("orient")) return ["orientation"];
+  return null;  // unknown kind: every shown row may need the fix
+}
+
 function valueRows(finding) {
   const current = finding.current && typeof finding.current === "object" ? finding.current : null;
   const proposed = finding.proposed;
@@ -246,11 +275,18 @@ function valueRows(finding) {
            `<th>proposed</th><td class="mono">${esc(JSON.stringify(proposed ?? null))}</td></tr>`;
   }
   const manual = proposed === null || proposed === undefined;
+  const affected = manual ? affectedKeys(finding) : null;
   return keys.map((key) => {
     const now = current[key];
-    let next, unsure = manual;
+    let next, unsure = false;
     if (manual) {
-      next = '<span class="unknown">unknown — needs manual fix</span>';
+      // only the fields this finding is actually about need a manual fix
+      if (!affected || affected.includes(key)) {
+        next = '<span class="unknown">unknown — needs manual fix</span>';
+        unsure = true;
+      } else {
+        next = '<span style="color:var(--muted)">unchanged</span>';
+      }
     } else if (!(key in proposed)) {
       next = '<span style="color:var(--muted)">unchanged</span>';
     } else if (proposed[key] === null) {
