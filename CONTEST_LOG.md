@@ -5,14 +5,19 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 ## Phases
 
 - 16:19 design start (read spec, inspected snapshot schema read-only with `immutable=1`)
+- 16:20 build start (brief 01 launched; briefs 02-09 written while it ran)
 
 ## Worker tasks
 
 | # | brief | model | start | minutes | rounds | outcome | orchestrator fixes |
 |---|---|---|---|---|---|---|---|
+| 2 | 02-date-checks | qwen3.8-flash-next@q8_0 | 16:33 | 26 | 1 | accepted as is (143 tests pass; it also updated test_cli for the new date_missing finding, correctly) | none |
+| 1 | 01-scan-core | qwen3.8-flash-next@q8_0 | 16:20 | 12 | 1 | accepted as is (14 tests pass) | none |
 
 ## Orchestrator-written code
 
 - `photofix` wrapper (4 lines), `pyproject.toml` edits (2 lines): scaffolding before the first brief.
 
 ## Worker failures
+
+- Brief 01: run ended with `terminated: other side closed (UND_ERR_SOCKET)` instead of a final report; the code and tests were complete, so accepted after review.
