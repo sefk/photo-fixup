@@ -26,6 +26,7 @@ Times are local (PST), 2026-12-08.
 | pyproject.toml | 23 | project skeleton (uv, flat layout) |
 | photofix/model.py | 116 | shared data contract (Asset, Finding, ids) so 8 workers can build in parallel |
 | photofix/decisions.py | 40 | decisions.json contract shared by review and apply (parallel workers) |
+| src/photofix/review_static/app.js | 1 (token) | stray "null" in detail panel; cheaper than a round trip |
 
 ## Phase: build — 16:25 →
 
@@ -64,3 +65,23 @@ with context) at 16:34.
 | T1b shifted fixture regression (B4 round 3) | sonnet | 16:37 | 16:41 | ~4 | 3 | accepted; root cause was tie-breaking among periodic-burst offsets (picked a slot-shifted offset that rule (a) then rejected); now prefers whole/half-hour then smaller |d|. Fixture 15/15 exact; snapshot unchanged at 84 | none |
 | T3b location addendum (B5 round 3) | sonnet | 16:37 | 16:41 | 4.1 | 3 | accepted; found root cause of IMG_0017 null proposal (the Paris outlier poisoned the neighbour spread) → outliers excluded from evidence; GPS-less cameras capped at 0.5 | none |
 | B2b fixture truth (B2 round 2) | haiku | 16:41 | 16:42 | 0.6 | 2 | accepted; GPS-less Canon photos near located iPhones marked location_missing per SPEC wording. E2E now precision 1.00 / recall 0.98 | none |
+
+## Phase: verify (orchestrator) — 16:38 → 16:46
+Fresh fixture, folder mode, all via `./photofix`:
+- analyze: 137 assets, 53 findings, exit 0; e2e table precision 1.00 /
+  recall 0.98 (missed one GPS-less Canon location_missing); all proposed
+  values match the plants within tolerance except two implausible Nikon
+  dates where truth says null and we propose a sequence-interpolated time.
+- review: unknown id → exit 2, nothing recorded; `--approve ×6 --reject ×1`
+  recorded.
+- apply with nothing approved → 0 changes. `--dry-run` → printed 6 WOULD
+  CHANGE lines, sha256 of every fixture file and the OUT listing identical.
+- apply → 6 changes visible in exiftool; second apply → 0 changes,
+  identical hashes. undo → exiftool dump of the touched files identical to
+  before apply; second undo → 0.
+- Review UI: screenshot taken headless with image loading disabled (no
+  photo/thumbnail pixels viewed); layout, filters, counts, bulk and group
+  actions, neighbour strip all present. `/thumb/<id>` serves image/jpeg
+  (checked by content type and size only).
+- Found one UI bug (stray "null" text in the detail panel: `replaceChildren`
+  stringifies null). Fixed myself: 1 token in review_static/app.js:233.

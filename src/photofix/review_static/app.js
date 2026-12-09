@@ -230,7 +230,7 @@ async function showDetail() {
     dl,
     d.group ? el("div", { class: "row" },
       el("button", { class: "approve", onclick: () => bulk({ group: d.group }, "approved", d.group_size, `in group ${d.group}`) }, `Approve all in group (${d.group_size})`),
-      el("button", { class: "reject", onclick: () => bulk({ group: d.group }, "rejected", d.group_size, `in group ${d.group}`) }, `Reject all in group (${d.group_size})`)) : null,
+      el("button", { class: "reject", onclick: () => bulk({ group: d.group }, "rejected", d.group_size, `in group ${d.group}`) }, `Reject all in group (${d.group_size})`)) : "",
     el("h2", {}, heading), strip);
 }
 
