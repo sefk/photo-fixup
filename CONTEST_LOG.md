@@ -18,6 +18,7 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 | 5 | 05-location | qwen3.8-flash-next@q8_0 | 17:46 | 9 | 1 | accepted as is (199 tests; 20k-asset perf test < 1 s) | none |
 | 6 | 08-library-scan | qwen3.8-flash-next@q8_0 | 17:56 | 10 | 1 | accepted as is (217 tests; read-only immutable open, snapshot via backup API) | none |
 | 7 | 07-apply-undo | qwen3.8-flash-next@q8_0 | 18:06 | 18 | 1 | accepted as is (241 tests). My brief referenced a decisions.py that did not exist yet (I had reordered briefs); the worker built the minimal store to brief 06's interface and said so | none |
+| 8 | 10-tuning | qwen3.8-flash-next@q8_0 | 18:27 | 15 | 1 | accepted as is (251 tests), from my analysis of the first DB-only library run | none |
 
 ## Orchestrator-written code
 
