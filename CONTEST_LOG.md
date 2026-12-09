@@ -29,7 +29,7 @@ Times are local (PST), 2026-12-08.
 | src/photofix/review_static/app.js | 1 (token) | stray "null" in detail panel; cheaper than a round trip |
 | src/photofix/detect/dates.py + test | 2 | future-date evidence embedded the current minute → findings not stable across reruns (flaky e2e); 2-line fix |
 
-## Phase: build — 16:25 →
+## Phase: build + tuning — 16:25 → 16:46 (worker rounds below; tuning interleaved with verify)
 
 8 workers launched in parallel at 16:25 (B1, B3–B7 Sonnet; B2, B8 Haiku).
 
@@ -88,3 +88,24 @@ Fresh fixture, folder mode, all via `./photofix`:
   stringifies null). Fixed myself: 1 token in review_static/app.js:233.
 | T1c shifted neighbour distance (B4 round 4) | sonnet | 16:43 | 16:44 | ~1 | 4 | accepted; Method C neighbours must be within 20 file numbers; snapshot 84 → 34 (7 groups) | none |
 | T3c location timezones (B5 round 4) | sonnet | 16:43 | 16:46 | 3.3 | 4 | accepted; UTC gaps when offsets known, other-timezone candidates skipped; snapshot outliers 25 → 6, missing 3,206 → 3,127; fixture unchanged (P 1.00 / R 0.98). Reported a flaky e2e test it traced to time-of-day in dates evidence | none |
+
+## Phase: library run (orchestrator) — 16:40 → 16:46
+- 16:40 first full run: 96,938 assets, 11,812 findings in 6.9 s. Sampling
+  showed location outliers caused by comparing wall-clock times across
+  timezones and a Method C group bounded by a neighbour 446 file numbers
+  away → T3c and T1c.
+- 16:45 final run: 11,664 findings in 3.2 s, no detector errors
+  (date_missing 6,310; date_mismatch 2,021; date_implausible 166;
+  date_shifted 34; location_missing 3,127; location_outlier 6).
+- `apply` never run in library mode; Photos.app never driven; the library
+  volume was never read (library mode uses the snapshot only).
+
+## End — 16:47
+Totals: 17 worker tasks (Sonnet 14, Haiku 3), ~51 worker-minutes, all
+accepted, none discarded; 340 tests pass. Orchestrator-written code: 179
+lines of up-front contract/skeleton + 3 lines of fixes (table above).
+Worker failures, plainly: T1 regressed the planted fixture case to 0/15
+(caught by e2e, fixed in T1b); B6 shipped an unrendered UI with one
+cosmetic bug; first-round detectors (B3/B4/B5) had heavy false positives on
+real data (7,771 shifted, 3,599 bogus pre-release dates, 43 outliers),
+fixed over rounds 2–4.
