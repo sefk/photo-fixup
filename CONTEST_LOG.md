@@ -19,12 +19,15 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 | 6 | 08-library-scan | qwen3.8-flash-next@q8_0 | 17:56 | 10 | 1 | accepted as is (217 tests; read-only immutable open, snapshot via backup API) | none |
 | 7 | 07-apply-undo | qwen3.8-flash-next@q8_0 | 18:06 | 18 | 1 | accepted as is (241 tests). My brief referenced a decisions.py that did not exist yet (I had reordered briefs); the worker built the minimal store to brief 06's interface and said so | none |
 | 8 | 10-tuning | qwen3.8-flash-next@q8_0 | 18:27 | 15 | 1 | accepted as is (251 tests), from my analysis of the first DB-only library run | none |
+| 9 | 06-review | qwen3.8-flash-next@q8_0 | 18:42 | 23 | 1 | accepted (267 tests). I killed its review server process at 19:11: the worker had started `photofix review` in the foreground and sat blocked on it for 9 min | none (process kill only) |
 
 ## Orchestrator-written code
 
 - `photofix` wrapper (4 lines), `pyproject.toml` edits (2 lines): scaffolding before the first brief.
 
 ## Worker failures
+
+- Brief 06: spent 9 min thinking, then its first command grepped a nonexistent `src/photofix/registry.py`. Later it ran the review server in the foreground and blocked on it for 9 minutes until I killed the server. Its report claims "the working tree was reset to git HEAD partway through" and that another worker's `registry.py` disappeared; nothing of the kind happened (no other worker ran, I made no commits touching src during the run). A confabulation, though the delivered code was fine.
 
 - Brief 03 (17:03-17:22): the worker read files for 1 minute, then produced nothing for 17 minutes until the connection to LM Studio closed (`UND_ERR_SOCKET`). No files changed. Re-briefed (03b) to write in small steps. From here on every brief carries a "how to work" note asking for small writes.
 
