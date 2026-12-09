@@ -41,6 +41,7 @@ SAMPLE = 8                      # photos per session used to propose offsets
 TOP_CANDIDATES = 10
 ALPHA = 1e-4                    # Bonferroni-corrected by candidate offsets
 CORROBORATE_DAYS = 120
+MAX_NEIGHBOUR_GAP = 20          # Method C: file numbers between run and neighbours
 CORROBORATE_TOL = 180           # same offset in another session: +-3 min
 
 _PHONE_MAKES = {"apple", "google", "samsung", "motorola", "oneplus", "huawei",
@@ -487,6 +488,9 @@ def _method_c(assets: list[Asset], now: datetime) -> list[Finding]:
             if len({items[k][0] for k in range(i, nxt)}) < 3:
                 continue      # copies of one or two files are not a run
             p, n = i - 1, nxt
+            if (items[i][0] - items[p][0] > MAX_NEIGHBOUR_GAP
+                    or items[n][0] - items[nxt - 1][0] > MAX_NEIGHBOUR_GAP):
+                continue      # distant neighbours: counter reset or 2nd body
             if abs(ts[n] - ts[p]) > two_days:
                 continue
             run = items[i:nxt]

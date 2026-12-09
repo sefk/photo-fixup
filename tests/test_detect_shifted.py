@@ -399,3 +399,20 @@ def test_fixture_party_day_periodic_slots_prefer_whole_hour_offset():
     for aid, true_t in truth.items():
         d = datetime.fromisoformat(got[aid].proposed["date"])
         assert abs((d - true_t).total_seconds()) <= 2
+
+
+def test_method_c_distant_neighbour_numbers_flag_nothing():
+    """A run whose preceding neighbour is 446 file numbers away is more likely
+    a counter reset or a second body than a clock error."""
+    t0 = datetime(2014, 11, 10, 9, 0)
+    assets = [mk(25, NIKON, t0, filename="DSC_0025.JPG")]
+    for n in range(471, 480):                      # run, dated years early
+        assets.append(mk(n, NIKON, t0 - timedelta(days=1268, minutes=-n),
+                         filename=f"DSC_{n:04d}.JPG"))
+    for n in range(480, 485):
+        assets.append(mk(n, NIKON, t0 + timedelta(minutes=n),
+                         filename=f"DSC_{n:04d}.JPG"))
+    assert shifted.detect(assets, NOW) == []
+    # same run with the neighbour 5 numbers before it is flagged
+    assets[0] = mk(466, NIKON, t0, filename="DSC_0466.JPG")
+    assert len(shifted.detect(assets, NOW)) == 9

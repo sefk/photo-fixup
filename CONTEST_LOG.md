@@ -66,7 +66,7 @@ with context) at 16:34.
 | T3b location addendum (B5 round 3) | sonnet | 16:37 | 16:41 | 4.1 | 3 | accepted; found root cause of IMG_0017 null proposal (the Paris outlier poisoned the neighbour spread) → outliers excluded from evidence; GPS-less cameras capped at 0.5 | none |
 | B2b fixture truth (B2 round 2) | haiku | 16:41 | 16:42 | 0.6 | 2 | accepted; GPS-less Canon photos near located iPhones marked location_missing per SPEC wording. E2E now precision 1.00 / recall 0.98 | none |
 
-## Phase: verify (orchestrator) — 16:38 → 16:46
+## Phase: verify (orchestrator) — 16:38 → 16:40
 Fresh fixture, folder mode, all via `./photofix`:
 - analyze: 137 assets, 53 findings, exit 0; e2e table precision 1.00 /
   recall 0.98 (missed one GPS-less Canon location_missing); all proposed
@@ -85,3 +85,4 @@ Fresh fixture, folder mode, all via `./photofix`:
   (checked by content type and size only).
 - Found one UI bug (stray "null" text in the detail panel: `replaceChildren`
   stringifies null). Fixed myself: 1 token in review_static/app.js:233.
+| T1c shifted neighbour distance (B4 round 4) | sonnet | 16:43 | 16:44 | ~1 | 4 | accepted; Method C neighbours must be within 20 file numbers; snapshot 84 → 34 (7 groups) | none |
