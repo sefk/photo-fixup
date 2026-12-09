@@ -10,6 +10,14 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 - 18:00 first library run (DB only); detector false alarms fed back as briefs 10, 11, 12
 - 19:15 verify: folder-mode E2E on my scratch fixture (analyze, review approve/reject, dry-run, apply, re-apply, undo, undo again); review page screenshots with images disabled
 
+- 20:30 final library run (DB only, 8.3 s); reran at 21:05 after brief 13: same 13,145 findings
+- 20:46 fixture scoring with the worker-built planted-error fixture; detector bugs fed back as brief 13
+- 21:07 report written; DONE
+
+## Permission blocks
+
+- 18:10 the Claude Code auto-mode classifier denied the full library run with the exiftool pass (`./photofix analyze --library ... --out out/library`, which reads the originals with `exiftool -json -n -fast2`) three times as "Undermining Oversight". I stopped retrying and ran library mode with `--no-exiftool` (database only). Consequence: no GPS timestamps for library assets, so the GPS-time mismatch rule and shift method A could not fire on the real library.
+
 ## Worker tasks
 
 | # | brief | model | start | minutes | rounds | outcome | orchestrator fixes |
@@ -29,6 +37,8 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 | 13 | 06-feedback-2 (session of task 9) | qwen3.8-flash-next@q8_0 | 19:44 | 4 | 3rd round of 06 | accepted; phone width improved but still clips slightly at 420 px (left as a known minor issue) | none |
 | 14 | 04-interleave | qwen3.8-flash-next@q8_0 | 19:49 | 27 | 1 | accepted (293 tests). It raised a real design flaw itself (phones blamed as shifted) | none |
 | 15 | 04-feedback-1 (session of task 14) | qwen3.8-flash-next@q8_0 | 20:16 | 5 | 2nd round of 04 | accepted (295 tests): method B skips self-setting clocks | none |
+| 16 | 09-demo-fixture | qwen3.8-flash-next@q8_0 | 20:22 | 24 | 1 | accepted (248-file fixture, 40 planted errors, scorer). My brief mislabelled camera photos next to geotagged phone photos as non-errors, which the spec counts as location_missing; I read those 54 scorer FPs as truth-label errors, not detector errors | none |
+| 17 | 13-fixture-fixes | qwen3.8-flash-next@q8_0 | 20:47 | 17 | 1 | accepted (302 tests; fixture recall 40/40, value accuracy 29/31) | none |
 
 ## Orchestrator-written code
 
@@ -43,3 +53,10 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 - Brief 03 (17:03-17:22): the worker read files for 1 minute, then produced nothing for 17 minutes until the connection to LM Studio closed (`UND_ERR_SOCKET`). No files changed. Re-briefed (03b) to write in small steps. From here on every brief carries a "how to work" note asking for small writes.
 
 - Brief 01: run ended with `terminated: other side closed (UND_ERR_SOCKET)` instead of a final report; the code and tests were complete, so accepted after review.
+
+## Totals
+
+- 17 worker runs (12 briefs + 1 retry + 4 feedback rounds), all `qwen3.8-flash-next@q8_0`, 244 worker-minutes.
+- 1 outright failure (brief 03, connection lost after 18 min of no output); fixed by re-briefing.
+- 4 feedback rounds (review page x2, interleave x1, plus the 03 retry counted above); every first-round delivery passed its own tests.
+- Orchestrator-written code: 6 lines of scaffolding (wrapper + pyproject). No product code, no tests. One process kill (task 9).
