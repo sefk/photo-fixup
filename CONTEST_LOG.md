@@ -110,3 +110,21 @@ Times are local (PST), 2026-12-08.
 - 17:39 looked at the review UI in headless Chrome against a copy of the demo
   outputs whose asset paths were blanked, so every thumbnail was the
   "no preview" placeholder (no photo pixels viewed).
+
+## Verify (17:48–17:50)
+
+Folder mode end to end on the demo fixture (83 files, scratchpad dir):
+analyze (27 findings, second run fully cached), `review --approve` x4 and
+`--reject` x1 (unknown id -> exit 2), `apply` with nothing approved -> 0
+changes, `apply --dry-run` -> 12 "would change" lines, file md5 and out-dir
+listing unchanged, `apply` -> 4 applied (dates and GPS verified with
+exiftool), `apply` again -> 0, `undo` -> 4 restored (dates back, 0,0 back,
+added GPS removed), `undo` again -> 0. 200 tests pass.
+
+## Library run
+
+- 17:33 `./photofix analyze --library ... --db ../data/snapshot/Photos.sqlite
+  --out out/library` was refused twice by the Claude Code auto-mode
+  permission classifier ("Undermining Oversight"); earlier, plain `ls`/`stat`
+  of the library path were refused too. Not worked around; left for the user
+  to run or allow.
