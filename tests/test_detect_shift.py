@@ -271,17 +271,16 @@ def test_sequence_shift_takes_the_smallest_offset_that_fits():
     assert findings["IMG_0011.JPG"].proposed == {"date": "2011-07-04T19:00:00"}
 
 
-def test_sequence_block_too_wide_for_the_window_has_no_proposal():
+def test_sequence_block_too_wide_for_the_window_is_not_reported():
+    # Nothing could be proposed for this block, so nothing is claimed: no
+    # offset moves six hours of photos into the neighbours' window.
     day = datetime(2011, 7, 4)
     assets = _numbered(
         _hourly(day + timedelta(hours=10), 1, 10)
         + _hourly(day + timedelta(hours=1), 11, 6)  # six hours, far too early
         + _hourly(day + timedelta(hours=20), 17, 4)
     )
-    findings = check_shifts(assets)
-    assert len(findings) == 6
-    assert {f.confidence for f in findings} == {0.6}
-    assert all(f.proposed is None for f in findings)
+    assert check_shifts(assets) == []
 
 
 def test_monotonic_sequence_is_left_alone():
@@ -307,6 +306,66 @@ def test_shifted_block_at_the_end_of_a_chain_is_not_flagged():
         _hourly(day + timedelta(hours=10), 1, 7) + _hourly(day, 8, 3)
     )
     assert check_shifts(assets) == []
+
+
+def test_reused_sequence_numbers_skip_the_whole_chain():
+    """Two cameras of one model share numbers, so the chain means nothing."""
+
+    day = datetime(2011, 7, 4)
+    entries = (
+        _hourly(day + timedelta(hours=10), 1, 10)
+        + [(11, day + timedelta(hours=10, minutes=30)),
+           (12, day + timedelta(hours=11, minutes=30)),
+           (13, day + timedelta(hours=12, minutes=30))]
+        + _hourly(day + timedelta(hours=22), 14, 7)
+    )
+    assets = _numbered(entries)
+    assert len(check_shifts(assets)) == 3  # the block is reported on its own
+
+    # A second camera's IMG_0005, taken months later, lands in this chain.
+    assets.append(
+        Asset(
+            asset_id="other-IMG_0005.jpg",
+            path="/pics/other/IMG_0005.JPG",
+            filename="IMG_0005.JPG",
+            make="Canon",
+            model="PowerShot S95",
+            date="2016-05-07T16:01:06",
+            date_source="exif",
+        )
+    )
+    assert check_shifts(assets) == []
+
+
+def test_one_photo_between_neighbours_is_not_a_shift():
+    # The shape of the common false alarm: a single unrelated photo, numbered
+    # in sequence, dated months away from its neighbours.
+    assets = _numbered(
+        [
+            (174, datetime(2015, 11, 26, 12, 20)),
+            (175, datetime(2015, 11, 26, 12, 22)),
+            (176, datetime(2015, 11, 26, 12, 22, 28)),
+            (177, datetime(2016, 5, 7, 16, 1, 6)),
+            (178, datetime(2015, 11, 26, 12, 27)),
+        ]
+    )
+    assert check_shifts(assets) == []
+
+
+def test_dates_before_digital_cameras_are_left_out_of_method_c():
+    def shifted_run(year: int):
+        day = datetime(year, 7, 4)
+        return _numbered(
+            _hourly(day + timedelta(hours=10), 1, 10)
+            + [(11, day + timedelta(hours=10, minutes=30)),
+               (12, day + timedelta(hours=11, minutes=30)),
+               (13, day + timedelta(hours=12, minutes=30))]
+            + _hourly(day + timedelta(hours=22), 14, 7)
+        )
+
+    assert len(check_shifts(shifted_run(2011))) == 3
+    # A 1994 date is judged by date_implausible, not by its neighbours.
+    assert check_shifts(shifted_run(1994)) == []
 
 
 def test_sequence_shifts_are_per_camera():

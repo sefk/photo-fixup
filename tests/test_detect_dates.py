@@ -261,11 +261,38 @@ def test_dumb_file_name_cannot_disagree():
 
 def test_embedded_date_differs_from_the_shown_date():
     asset = _asset(date_source="photos", date="2011-07-04T03:12:09",
-                   exif_date="2011-07-04T05:12:09", tz_offset=-25200)
+                   exif_date="2011-07-04T05:47:09", tz_offset=-25200)
     finding = _one(asset)
     assert (finding.issue, finding.confidence) == ("date_mismatch", 0.5)
-    assert finding.proposed == {"date": "2011-07-04T05:12:09-07:00"}
-    assert "2011-07-04T05:12:09" in finding.evidence and "2011-07-04T03:12:09" in finding.evidence
+    assert finding.proposed == {"date": "2011-07-04T05:47:09-07:00"}
+    assert finding.evidence == (
+        "embedded EXIF date 2011-07-04T05:47:09 differs from the date Photos "
+        "shows 2011-07-04T03:12:09 (2h 35m apart); Photos may have been "
+        "adjusted on purpose"
+    )
+
+
+def test_video_exif_date_is_the_conversion_date_not_the_capture():
+    # Photos converted this AVI in 2014 and stamped that onto the file; the
+    # shown date is still the holiday in 2009.
+    asset = _asset(kind="video", filename="IMG_1234.MOV",
+                   date_source="photos", date="2009-05-01T10:00:00",
+                   exif_date="2014-02-11T18:30:00")
+    assert check_dates([asset], now=NOW) == []
+
+
+@pytest.mark.parametrize(
+    "exif_date",
+    [
+        "2011-07-04T05:12:09",  # exactly 2h: a zone, not a moment
+        "2011-07-03T13:11:09",  # -14h01m, just past the -14 h limit
+        "2011-07-04T03:26:09",  # 14m: within 120 s of a quarter-hour step
+    ],
+)
+def test_timezone_shaped_exif_difference_is_not_a_mismatch(exif_date):
+    asset = _asset(date_source="photos", date="2011-07-04T03:12:09",
+                   exif_date=exif_date)
+    assert check_dates([asset], now=NOW) == []
 
 
 def test_embedded_date_within_a_minute_is_agreement():

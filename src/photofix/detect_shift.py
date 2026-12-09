@@ -19,7 +19,12 @@ from datetime import datetime, timedelta
 from statistics import median
 
 from .asset import Asset
-from .detect_dates import NO_DATE_SOURCES, _camera_name, proposed_date
+from .detect_dates import (
+    FIRST_DIGITAL_CAMERA_YEAR,
+    NO_DATE_SOURCES,
+    _camera_name,
+    proposed_date,
+)
 from .findings import Finding, make_finding
 from .timeutil import filename_date, fmt_dt, parse_dt
 
@@ -36,6 +41,7 @@ QUARTER_HOUR = 900  # timezones come in multiples of this
 MAX_UTC_OFFSET = 14 * 3600
 
 # Method C: file name sequence numbers.
+BLOCK_MIN_ASSETS = 2  # one photo on its own is not a run
 SEQ_CHAIN_GAP = 20  # consecutive numbers further apart than this split a chain
 BLOCK_GAP = 3 * 3600  # dates further apart than this start a new block
 SEQ_SLACK = 600  # tolerance either side of the neighbours' window
@@ -230,27 +236,43 @@ def _name(asset: Asset) -> str:
 
 
 def chains_for(assets: list[Asset]) -> list[list[Asset]]:
-    """Numbered assets in number order, split where the numbers jump."""
+    """Numbered assets in number order, split where the numbers jump.
+
+    Two things make a chain worthless and it is dropped whole:
+
+    * a sequence number that appears twice. Real libraries reuse numbers --
+      several cameras of one model, or a counter that wrapped at 9999 -- so
+      two ``IMG_0176.JPG`` files are unrelated photos, not one run;
+    * every asset dated before digital cameras existed, whose date is judged
+      by ``date_implausible`` rather than by its neighbours.
+    """
 
     numbered = []
     for asset in assets:
         number = seq_number(asset.filename or "")
-        if number is not None and parse_dt(asset.date) is not None:
-            numbered.append((number, asset))
+        dt = parse_dt(asset.date)
+        if number is None or dt is None or dt.year < FIRST_DIGITAL_CAMERA_YEAR:
+            continue
+        numbered.append((number, asset))
     numbered.sort(key=lambda item: (item[0], item[1].asset_id))
 
-    chains: list[list[Asset]] = []
-    current: list[Asset] = []
+    chains: list[list[tuple[int, Asset]]] = []
+    current: list[tuple[int, Asset]] = []
     previous: int | None = None
     for number, asset in numbered:
         if previous is not None and number - previous > SEQ_CHAIN_GAP:
             chains.append(current)
             current = []
-        current.append(asset)
+        current.append((number, asset))
         previous = number
     if current:
         chains.append(current)
-    return chains
+
+    return [
+        [asset for _, asset in chain]
+        for chain in chains
+        if len({number for number, _ in chain}) == len(chain)
+    ]
 
 
 def blocks_for(chain: list[Asset]) -> list[list[Asset]]:
@@ -297,7 +319,12 @@ def _block_shift(
 
 
 def check_sequence_shifts(assets: list[Asset]) -> list[Finding]:
-    """Method C: a block numbered between two others but dated outside them."""
+    """Method C: a block numbered between two others but dated outside them.
+
+    Only blocks of two or more photos are judged, and only when an offset
+    exists that would put the whole block between its neighbours; without
+    such an offset there is nothing to propose, so nothing is reported.
+    """
 
     findings: list[Finding] = []
     for device, group in devices(assets).items():
@@ -317,6 +344,9 @@ def _block_finding(
     block: list[Asset],
     after: list[Asset],
 ) -> list[Finding]:
+    if len(block) < BLOCK_MIN_ASSETS:
+        return []
+
     first, last = before[-1], after[0]
     before_date = parse_dt(first.date)
     after_date = parse_dt(last.date)
@@ -335,27 +365,27 @@ def _block_finding(
         return []
 
     shift = _block_shift(block, before_date, after_date)
+    if shift is None:
+        return []
+
     dates = f"{fmt_dt(min(block_dates))}-{fmt_dt(max(block_dates))}"
     evidence = (
         f"photos {_name(block[0])}-{_name(block[-1])} are numbered between "
         f"{_name(first)} ({fmt_dt(before_date)}) and {_name(last)} "
         f"({fmt_dt(after_date)}) but dated {dates}"
     )
-    gid = group_id(device, block[0].asset_id, shift or 0)
+    gid = group_id(device, block[0].asset_id, shift)
 
     findings: list[Finding] = []
     for asset in block:
         dt = parse_dt(asset.date)
-        proposed = (
-            None if shift is None else proposed_date(asset, dt - timedelta(seconds=shift))
-        )
         findings.append(
             make_finding(
                 asset,
                 "date",
                 "date_shifted",
-                proposed,
-                0.75 if shift is not None else 0.6,
+                proposed_date(asset, dt - timedelta(seconds=shift)),
+                0.75,
                 evidence,
                 gid,
             )

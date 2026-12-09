@@ -240,6 +240,54 @@ def test_neighbours_more_than_six_hours_away_are_not_evidence():
     assert findings == []
 
 
+def test_neighbours_that_are_themselves_travelling_are_not_evidence():
+    # The false alarm from the real library: 540 km between the neighbours in
+    # a little over two hours is a trip, and this photo took part in it.
+    los_angeles = (34.0522, -118.2437)
+    findings = check_locations(
+        [
+            located("before", 0, SF),
+            located("odd", 111, NY),  # 1 h 51 min later
+            located("after", 138, los_angeles),  # and 27 min after that
+        ]
+    )
+    assert findings == []
+
+
+def test_neighbours_a_short_hop_apart_are_still_one_place_enough():
+    # Under 25 km apart counts as staying put; further than that is travelling.
+    hop = (SF[0] + 0.3, SF[1])  # ~33 km north of SF
+    assert check_locations([located("before", 0),
+                            located("odd", 100, NY),
+                            located("after", 200, hop)]) == []
+    nearby = (SF[0] + 0.2, SF[1])  # ~22 km north of SF
+    assert len(
+        check_locations([located("before", 0),
+                         located("odd", 100, NY),
+                         located("after", 200, nearby)])
+    ) == 1
+
+
+def test_outlier_gaps_are_measured_in_utc_when_the_zones_are_known():
+    # Local times span 17 hours, so this looked like different outings; in UTC
+    # the three photos are an hour and a minute apart.
+    tokyo = (35.6762, 139.6503)
+    findings = check_locations(
+        [
+            located("before", None, SF, date="2011-07-04T05:00:00",
+                    date_source="exif", tz_offset=-7 * 3600),
+            located("odd", None, tokyo, date="2011-07-04T22:00:00",
+                    date_source="exif", tz_offset=9 * 3600),
+            located("after", None, SF_NEAR, date="2011-07-04T23:06:00",
+                    date_source="exif", tz_offset=9 * 3600),
+        ]
+    )
+    assert issues(findings) == {"odd.jpg": "location_outlier"}
+    assert findings[0].evidence.endswith(
+        "1 h before and 1 h 6 min after, which are 0.2 km apart"
+    )
+
+
 def test_fast_but_not_faster_than_a_jet_is_not_flagged():
     # 60 km in 5 min is 720 km/h: fast, but a plane does that routinely.
     nearby = (SF[0] + 0.54, SF[1])  # ~60 km north of SF

@@ -32,6 +32,9 @@ NO_DATE_SOURCES = frozenset({"file", "none"})
 
 FILENAME_TOLERANCE = 120  # seconds
 EMBEDDED_TOLERANCE = 60  # seconds
+# A difference this close to a multiple of a quarter hour is the two sources
+# disagreeing about the zone, not about the moment.
+TIMEZONE_SHAPE_SLACK = 120
 GPS_TOLERANCE = 300  # seconds
 MAX_UTC_OFFSET = timedelta(hours=14)
 QUARTER_HOUR = 900  # seconds
@@ -220,11 +223,32 @@ def _filename_mismatch(
     )
 
 
-def _embedded_mismatch(asset: Asset, dt: datetime, exif: datetime) -> Finding | None:
-    """Rule 4: EXIF in the file disagrees with what Photos shows."""
+def _is_timezone_shape(delta: float) -> bool:
+    """Does this difference look like two opinions about the timezone?
 
+    Timezones come in multiples of 15 minutes within +/-14 h, so a difference
+    that lands near one of those steps says nothing about the moment.
+    """
+
+    limit = MAX_UTC_OFFSET.total_seconds()
+    steps = round(delta / QUARTER_HOUR)
+    guess = max(-limit, min(limit, steps * QUARTER_HOUR))
+    return abs(delta - guess) <= TIMEZONE_SHAPE_SLACK
+
+
+def _embedded_mismatch(asset: Asset, dt: datetime, exif: datetime) -> Finding | None:
+    """Rule 4: EXIF in the file disagrees with what Photos shows.
+
+    Videos are left alone: for a converted AVI or MP4 the date Photos records
+    is the conversion date, years after the capture. A difference shaped like
+    a timezone is skipped too -- there the two sources disagree about the
+    zone, not the moment.
+    """
+
+    if asset.kind == "video":
+        return None
     delta = (exif - dt).total_seconds()
-    if abs(delta) <= EMBEDDED_TOLERANCE:
+    if abs(delta) <= EMBEDDED_TOLERANCE or _is_timezone_shape(delta):
         return None
     return make_finding(
         asset,
@@ -232,9 +256,9 @@ def _embedded_mismatch(asset: Asset, dt: datetime, exif: datetime) -> Finding | 
         "date_mismatch",
         proposed_date(asset, exif),
         0.5,
-        f"embedded EXIF date {fmt_dt(exif)} differs from the date shown "
-        f"{fmt_dt(dt)} ({_human_delta(delta)} apart); the owner may have "
-        "adjusted it on purpose",
+        f"embedded EXIF date {fmt_dt(exif)} differs from the date Photos "
+        f"shows {fmt_dt(dt)} ({_human_delta(delta)} apart); Photos may have "
+        "been adjusted on purpose",
     )
 
 

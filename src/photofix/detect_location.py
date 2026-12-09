@@ -3,8 +3,9 @@
 A camera's GPS is either right or obviously wrong, and the photos taken
 minutes before and after it are the evidence. Everything here works on the
 asset list alone (no database, no network), compares times as naive local
-datetimes -- every device shows local time -- and touches only assets whose
-own date is trustworthy enough to place them next to a phone's photo.
+datetimes -- except between three photos whose UTC offsets are all known,
+where the offsets are subtracted first -- and touches only assets whose own
+date is trustworthy enough to place them next to a phone's photo.
 
 Three findings, at most one per asset:
 
@@ -34,7 +35,7 @@ NEAR_PLACE_KM = 1.0  # "the same place" for the strongest confidence
 SAME_EVENT_KM = 5.0
 OUTLIER_DISTANCE_KM = 50.0
 OUTLIER_SPEED_KMH = 800.0
-PLAUSIBLE_SPEED_KMH = 300.0
+NEIGHBOUR_APART_KM = 25.0  # further apart than this, the owner was travelling
 EVENT_GAP = 2 * 3600  # a longer quiet stretch ends an event
 MIN_SECONDS = 60.0  # speeds over a shorter gap are meaningless
 
@@ -216,6 +217,31 @@ def _speed_kmh(distance: float, seconds: float) -> float:
     return distance / (max(abs(seconds), MIN_SECONDS) / 3600.0)
 
 
+def _utc_ts(point: Point) -> float | None:
+    """``point``'s time as UTC seconds, or None when its zone is unknown."""
+
+    if point.asset.tz_offset is None:
+        return None
+    return point.ts - point.asset.tz_offset
+
+
+def _moment(
+    previous: Point, point: Point, following: Point
+) -> tuple[float, float, float]:
+    """Times to compare the three with: UTC when all three zones are known.
+
+    Local times from different zones cannot be subtracted meaningfully -- a
+    photo taken in Tokyo an hour after one from Sydney looks nine hours apart.
+    With any zone unknown the local values are all we have.
+    """
+
+    stamps = [_utc_ts(p) for p in (previous, point, following)]
+    if any(stamp is None for stamp in stamps):
+        return previous.ts, point.ts, following.ts
+    before_ts, here_ts, after_ts = stamps
+    return float(before_ts), float(here_ts), float(after_ts)
+
+
 # --------------------------------------------------------------------------
 # location_invalid
 # --------------------------------------------------------------------------
@@ -391,9 +417,10 @@ def check_outlier(index: Index) -> list[Finding]:
         previous, following = index.nearest_located(point.ts, exclude=point.asset)
         if previous is None or following is None:
             continue
-        gap_before = point.ts - previous.ts
-        gap_after = following.ts - point.ts
-        if gap_before > OUTLIER_WINDOW or gap_after > OUTLIER_WINDOW:
+        before_ts, here_ts, after_ts = _moment(previous, point, following)
+        gap_before = here_ts - before_ts
+        gap_after = after_ts - here_ts
+        if abs(gap_before) > OUTLIER_WINDOW or abs(gap_after) > OUTLIER_WINDOW:
             continue
 
         distance_before = _distance(previous, point)
@@ -407,9 +434,10 @@ def check_outlier(index: Index) -> list[Finding]:
         if _speed_kmh(distance_after, gap_after) <= OUTLIER_SPEED_KMH:
             continue
 
+        # Neighbours that are themselves a long way apart describe a trip, and
+        # a photo somewhere along it is ordinary, not an outlier.
         apart = _distance(previous, following)
-        across = max(following.ts - previous.ts, MIN_SECONDS)
-        if apart >= OUTLIER_DISTANCE_KM and _speed_kmh(apart, across) >= PLAUSIBLE_SPEED_KMH:
+        if apart > NEIGHBOUR_APART_KM:
             continue
 
         mean_distance = (distance_before + distance_after) / 2.0
