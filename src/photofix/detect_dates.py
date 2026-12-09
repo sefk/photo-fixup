@@ -494,14 +494,20 @@ def _date_runs(assets: list[Asset]) -> list[list[tuple[datetime, Asset]]]:
     return runs
 
 
-def _count_interleaved(shifted: list[datetime], others) -> tuple[int, str, int]:
-    """(matched run assets, best trusted device, how many of them it matched).
+def _count_interleaved(shifted: list[datetime], others) -> tuple[int, str, int, int]:
+    """(matched run assets, best trusted device, how many of them it matched,
+    distinct partner photos of that device).
 
     A run asset counts when its shifted time is within 20 minutes of some
-    trusted time of another device; one bisect per asset per device.
+    trusted time of another device; one bisect per asset per device. The
+    distinct partner count is the number of distinct indexes into the best
+    device's `times` list that were the nearest match within 20 minutes of
+    some shifted run time: a dense burst next to a few phone photos must not
+    read as many partners.
     """
     total = 0
     per_device: dict[str, int] = {}
+    partners: dict[str, set[int]] = {}
     for value in shifted:
         hit = False
         for device, times in others:
@@ -514,11 +520,22 @@ def _count_interleaved(shifted: list[datetime], others) -> tuple[int, str, int]:
             if close:
                 hit = True
                 per_device[device] = per_device.get(device, 0) + 1
+                # index of the nearest trusted time, for the distinct count
+                # (close guarantees at least one neighbour is within tolerance,
+                # and the nearer of the two is then within tolerance too)
+                if at > 0 and (
+                        at >= len(times)
+                        or abs((times[at - 1] - value).total_seconds())
+                        < abs((times[at] - value).total_seconds())):
+                    nearest = at - 1
+                else:
+                    nearest = at
+                partners.setdefault(device, set()).add(nearest)
         total += hit  # each run asset counts once, however many devices match
     if per_device:
         best_device = min(per_device, key=lambda d: (-per_device[d], d))
-        return total, best_device, per_device[best_device]
-    return 0, "", 0
+        return total, best_device, per_device[best_device], len(partners[best_device])
+    return 0, "", 0, 0
 
 
 def _interleave_run(
@@ -541,15 +558,19 @@ def _interleave_run(
     # where a dense phone timeline matches many of them at home. m(S*) must be
     # at least 3 times the mean of m(S) for the other shifts (0.5 floor).
     mean_other = max(0.5, sum(n for _, n in scores[1:]) / len(scores[1:]))
-    if not (best_n >= max(5, 0.6 * len(run)) and unshifted <= 0.2 * len(run)
+    _, device, _, distinct_partners = _count_interleaved(
+        [t + timedelta(seconds=best_s) for t in times], others)
+    # Interleaving needs many distinct partner photos: a dense camera burst
+    # next to a handful of phone photos is not proof of a clock error.
+    if not (best_n >= max(5, 0.6 * len(run))
+            and distinct_partners >= max(5, 0.2 * len(run))
+            and unshifted <= 0.2 * len(run)
             and second_n < 0.6 * best_n and best_n >= 3 * mean_other):
         return None
-    _, device, n_matched = _count_interleaved(
-        [t + timedelta(seconds=best_s) for t in times], others)
     text = _shift_text(best_s)
     direction = "behind" if best_s > 0 else "ahead"
     evidence = (f"{len(run)} photos from {run[0][1].device} are {text} {direction}: "
-                f"shifted {_hours_text(best_s)} they interleave with {n_matched} photos from "
+                f"shifted {_hours_text(best_s)} they interleave with {distinct_partners} photos from "
                 f"{device} (trusted clock)")
     group = f"shift-interleave-{run[0][1].device}-{run[0][0]:%Y%m%d}"
     findings = [_finding(a, "date_shifted", dt + timedelta(seconds=best_s), 0.7, evidence,

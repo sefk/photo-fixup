@@ -483,6 +483,29 @@ def test_shifted_interleave_home_many_matching_shifts_is_not_flagged():
     assert detect(canon + phones, NOW_LATER) == []
 
 
+def test_shifted_dense_burst_next_to_a_few_phone_photos_is_not_flagged():
+    # 100 Canon photos 6 min apart (10 h) on one day; 8 iPhone photos spread
+    # across the same span once the camera run is shifted +5 h. The dense
+    # burst matches many run photos at that shift, but there are only 8
+    # distinct partner photos, and interleaving needs many: nothing flagged.
+    canon = _interleave(count=100, first=datetime(2015, 6, 1, 0, 0), step=6 * 60)
+    phones = [mk(name=f"iPhone {i}.jpg",
+                 date=datetime(2015, 6, 1, 5, 0, 0) + timedelta(seconds=i * 84 * 60),
+                 make="Apple", model="iPhone 4") for i in range(8)]
+    assert detect(canon + phones, NOW_LATER) == []
+
+
+def test_shifted_burst_with_too_few_distinct_partners_is_not_flagged():
+    # 20 Canon photos 3 min apart, 5 h behind 4 iPhone photos 15 min apart:
+    # at +5 h every Canon photo is within 20 min of a phone photo (best_n 20),
+    # but only 4 distinct phone photos are matched (< 5): nothing flagged.
+    canon = _interleave(count=20, first=datetime(2015, 6, 1, 5, 0), step=3 * 60)
+    phones = [mk(name=f"iPhone {i}.jpg",
+                 date=datetime(2015, 6, 1, 10, 10) + timedelta(minutes=15 * i),
+                 make="Apple", model="iPhone 4") for i in range(4)]
+    assert detect(canon + phones, NOW_LATER) == []
+
+
 def _two_phone_days():
     return (_iphones(first=datetime(2015, 6, 1, 10, 0, 0))
             + _iphones(first=datetime(2015, 6, 11, 10, 0, 0)))
