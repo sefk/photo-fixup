@@ -353,7 +353,18 @@ def run_apply(out_dir, dry_run: bool = False, backend: Backend | None = None) ->
         return 2
 
     approved = decisions.approved_ids(out)
-    findings = [f for f in _load_findings(out) if f.id in approved]
+    stored = decisions.load(out)
+    findings = []
+    stale = 0
+    for f in _load_findings(out):
+        if f.id not in approved:
+            continue
+        fp = decisions.fingerprint({"proposed": f.proposed, "current": f.current})
+        if stored[f.id].get("fp") != fp:  # also covers legacy entries with no fp
+            stale += 1
+            print(f"STALE APPROVAL {f.id}: finding changed since review; re-review it")
+            continue
+        findings.append(f)
     undo, applied_seqs, undone_seqs = _state(out)
     applied_ids = {e["finding_id"] for e in undo
                    if e["seq"] in applied_seqs and e["seq"] not in undone_seqs}
@@ -424,7 +435,7 @@ def run_apply(out_dir, dry_run: bool = False, backend: Backend | None = None) ->
     label = "would apply" if dry_run else "applied"
     print(f"{label}: {applied}  skipped (already applied): {skipped}  "
           f"conflicts: {len(conflicts)}  errors: {errors}  "
-          f"approved but nothing to apply: {len(no_proposal)}")
+          f"approved but nothing to apply: {len(no_proposal)}  stale: {stale}")
     return 1 if errors else 0
 
 

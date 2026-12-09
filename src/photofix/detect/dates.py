@@ -31,8 +31,19 @@ def _utc_naive(g: datetime) -> datetime:
     return g.astimezone(timezone.utc).replace(tzinfo=None)
 
 
-def _default_stamp(d: datetime) -> datetime | None:
-    """The firmware default this date sits on (before the neighbour check)."""
+def _default_stamp(d: datetime, tz: int | None = None) -> datetime | None:
+    """The firmware default this date sits on (before the neighbour check).
+
+    With a known UTC offset the UTC time is checked too: a camera that reset to
+    2001-01-01 00:37 UTC shows 2000-12-31 17:37 in a -07:00 zone.
+    """
+    hit = _default_local(d)
+    if hit is None and tz is not None:
+        hit = _default_local(d - timedelta(seconds=tz))
+    return hit
+
+
+def _default_local(d: datetime) -> datetime | None:
     for D in HARD_DEFAULTS:
         if abs(d - D) <= DAY:
             return D
@@ -44,20 +55,43 @@ def _default_stamp(d: datetime) -> datetime | None:
     return None
 
 
-def _pre_release(a: Asset, d: datetime) -> int | None:
+def _pre_release(a: Asset, d: datetime, skip: frozenset = frozenset()) -> int | None:
+    if a.camera in skip:
+        return None
     ry = release_year(a.make, a.model)
     if ry is not None and d < datetime(ry - 1, 1, 1):
         return ry
     return None
 
 
-def _basic_ok(a: Asset, now: datetime) -> bool:
+def _wrong_release_cameras(assets: list[Asset], now: datetime) -> frozenset:
+    """Cameras whose table release year the data contradicts.
+
+    When more than 5 % (and over 10) of a camera's metadata-dated photos would
+    be "before release", the name is ambiguous (another product sold under it),
+    so the pre-release rule is skipped for that camera.
+    """
+    total: dict[str, int] = {}
+    early: dict[str, int] = {}
+    for a in assets:
+        d = a.date
+        if d is None or not a.date_from_metadata or d.year < 1990 or d > now + DAY:
+            continue
+        if _default_stamp(d, a.tz_offset) is not None:
+            continue
+        total[a.camera] = total.get(a.camera, 0) + 1
+        if _pre_release(a, d) is not None:
+            early[a.camera] = early.get(a.camera, 0) + 1
+    return frozenset(c for c, n in early.items() if n > 10 and n > 0.05 * total[c])
+
+
+def _basic_ok(a: Asset, now: datetime, skip: frozenset = frozenset()) -> bool:
     """Metadata date that no rule here would call implausible."""
     d = a.date
     if d is None or not a.date_from_metadata:
         return False
-    return (d.year >= 1990 and d <= now + DAY and _default_stamp(d) is None
-            and _pre_release(a, d) is None)
+    return (d.year >= 1990 and d <= now + DAY and _default_stamp(d, a.tz_offset) is None
+            and _pre_release(a, d, skip) is None)
 
 
 def _seq_of(filename: str) -> tuple[str, int] | None:
@@ -81,7 +115,8 @@ def _years_away(a: Asset, D: datetime, cam_dates: list[datetime]) -> bool:
     return all(abs(x - D) <= DAY for x in cam_dates[lo:hi])
 
 
-def _implausible(a: Asset, now: datetime, cam_dates: dict[str, list[datetime]]) -> _Imp | None:
+def _implausible(a: Asset, now: datetime, cam_dates: dict[str, list[datetime]],
+                 skip: frozenset) -> _Imp | None:
     d = a.date
     if d is None:
         return None
@@ -89,26 +124,29 @@ def _implausible(a: Asset, now: datetime, cam_dates: dict[str, list[datetime]]) 
         return _Imp("future", f"date {_fmt(d)} is after the current time {_fmt(now)}")
     if a.is_scan:
         return None
-    default = _default_stamp(d)
+    default = _default_stamp(d, a.tz_offset)
+    utc_note = ""
+    if default is not None and _default_local(d) is None:
+        utc_note = f" (as UTC {_fmt(d - timedelta(seconds=a.tz_offset))})"
     if d.year < 1990:
         extra = f", within a day of the default {default:%Y-%m-%d}" if default else ""
         return _Imp("early", f"date {_fmt(d)} is before 1990{extra}", default)
     if default is not None and _years_away(a, default, cam_dates.get(a.camera, [])):
-        return _Imp("default", f"date {_fmt(d)} is within a day of the firmware default "
+        return _Imp("default", f"date {_fmt(d)}{utc_note} is within a day of the firmware default "
                     f"{default:%Y-%m-%d} and no other {a.camera} photo is within a year of it",
                     default)
-    ry = _pre_release(a, d)
+    ry = _pre_release(a, d, skip)
     if ry is not None:
         return _Imp("prerelease", f"date {_fmt(d)} is before the {a.camera} existed (released {ry})")
     return None
 
 
-def _usable_fd(a: Asset, fd, now: datetime):
+def _usable_fd(a: Asset, fd, now: datetime, skip: frozenset = frozenset()):
     """Filename date, if it is itself believable for this camera."""
     if fd is None:
         return None
     dt, _ = fd
-    if dt > now + DAY or _pre_release(a, dt) is not None:
+    if dt > now + DAY or _pre_release(a, dt, skip) is not None:
         return None
     return fd
 
@@ -120,10 +158,10 @@ def _fd_value(fd) -> tuple[datetime, float]:
     return dt.replace(hour=12), 0.6
 
 
-def _build_seq_index(assets: list[Asset], now: datetime):
+def _build_seq_index(assets: list[Asset], now: datetime, skip: frozenset):
     idx: dict[tuple[str, str], list[tuple[int, Asset]]] = {}
     for a in assets:
-        if not _basic_ok(a, now):
+        if not _basic_ok(a, now, skip):
             continue
         s = _seq_of(a.filename)
         if s:
@@ -158,8 +196,8 @@ def _interpolate(a: Asset, seq_index) -> tuple[datetime, int | None, str] | None
     return when, tz, ev
 
 
-def _implausible_finding(a, imp, fd, group, seq_index, now) -> Finding:
-    fd = _usable_fd(a, fd, now)
+def _implausible_finding(a, imp, fd, group, seq_index, now, skip) -> Finding:
+    fd = _usable_fd(a, fd, now, skip)
     if fd:
         when, conf = _fd_value(fd)
         proposed = {"date": iso(when, a.tz_offset)}
@@ -189,7 +227,8 @@ def _mismatch(a: Asset, fd) -> list[tuple[float, dict | None, str]]:
         if prec == "second":
             secs = int((d - fdt).total_seconds())
             limit = 2 * 86400 if shot else 120
-            tz_only = (not shot) and secs % 3600 == 0 and abs(secs) <= 14 * 3600
+            hours = round(secs / 3600)
+            tz_only = (not shot) and hours != 0 and abs(hours) <= 14 and abs(secs - hours * 3600) <= 120
             if abs(secs) > limit and not tz_only:
                 out.append((0.8, {"date": iso(fdt, a.tz_offset)},
                             f"file name {a.filename} says {_fmt(fdt)} but the date is {_fmt(d)} "
@@ -220,11 +259,18 @@ def _mismatch(a: Asset, fd) -> list[tuple[float, dict | None, str]]:
                 out.append((0.5, None,
                             f"date {_fmt(d)} minus GPS time {_fmt(g)} UTC is {_human(int(diff))}, "
                             "not a plausible timezone offset"))
-    # (c) embedded date versus date shown
-    if a.exif_date is not None and abs((a.exif_date - d).total_seconds()) > 60:
-        out.append((0.5, {"date": iso(a.exif_date, a.tz_offset)},
-                    f"the file's embedded date is {_fmt(a.exif_date)} but the date shown is "
-                    f"{_fmt(d)}; the shown date may have been edited deliberately"))
+    # (c) embedded date versus date shown. In this kind of library the shown
+    # date is usually the owner's own fix, so never propose reverting to EXIF.
+    if a.exif_date is not None and a.tz_offset is not None:
+        e = a.exif_date
+        diff = (d - e).total_seconds()
+        k = round(diff / 900)
+        zone_like = abs(k) <= 56 and abs(diff - k * 900) <= 120
+        e_bad = (e.year < 1990 or _default_stamp(e, a.tz_offset) is not None)
+        if abs(diff) >= 86400 and not zone_like and not e_bad:
+            out.append((0.35, None,
+                        f"Photos shows {_fmt(d)} but the file's embedded date is {_fmt(e)}; "
+                        "one of them was edited, check which is right"))
     return out
 
 
@@ -247,9 +293,9 @@ def _hhmm(off: int) -> str:
     return f"{sign}{off // 3600:02d}:{off % 3600 // 60:02d}"
 
 
-def _missing(a: Asset, fd, now: datetime) -> Finding:
+def _missing(a: Asset, fd, now: datetime, skip: frozenset) -> Finding:
     cur = f"date {_fmt(a.date)} is a file or import date" if a.date else "no date at all"
-    fd = _usable_fd(a, fd, now)
+    fd = _usable_fd(a, fd, now, skip)
     if fd:
         when, conf = _fd_value(fd)
         proposed = {"date": iso(when, a.tz_offset)}
@@ -271,15 +317,16 @@ def detect(assets: list[Asset], now: datetime) -> list[Finding]:
     if now.tzinfo is not None:
         now = now.astimezone().replace(tzinfo=None)
 
+    skip = _wrong_release_cameras(assets, now)
     cam_dates: dict[str, list[datetime]] = {}
     for a in assets:
-        if _basic_ok(a, now):
+        if _basic_ok(a, now, skip):
             cam_dates.setdefault(a.camera, []).append(a.date)
     for v in cam_dates.values():
         v.sort()
-    seq_index = _build_seq_index(assets, now)
+    seq_index = _build_seq_index(assets, now, skip)
 
-    imps = [_implausible(a, now, cam_dates) for a in assets]
+    imps = [_implausible(a, now, cam_dates, skip) for a in assets]
     group_count: dict[tuple[str, str], int] = {}
 
     def gkey(a, imp):
@@ -300,17 +347,17 @@ def detect(assets: list[Asset], now: datetime) -> list[Finding]:
                 k = gkey(a, imp)
                 if group_count[k] >= 2:
                     group = f"implausible-{k[0]}-{k[1]}"
-            findings.append(_implausible_finding(a, imp, fd, group, seq_index, now))
+            findings.append(_implausible_finding(a, imp, fd, group, seq_index, now, skip))
             continue
         if a.is_scan:
             continue
         if a.date is not None and (a.date_from_metadata or a.is_screenshot):
-            cands = _mismatch(a, _usable_fd(a, fd, now))
+            cands = _mismatch(a, _usable_fd(a, fd, now, skip))
             if cands:
                 conf, proposed, evidence = max(cands, key=lambda c: c[0])
                 findings.append(Finding(a.asset_id, a.path, "date_mismatch", current_of(a),
                                         proposed, conf, evidence))
                 continue
         if (not a.date_from_metadata or a.date is None) and not a.is_screenshot:
-            findings.append(_missing(a, fd, now))
+            findings.append(_missing(a, fd, now, skip))
     return findings

@@ -27,7 +27,7 @@ _COMPACT_DT = re.compile(
 # signal-2020-01-02-10-15-00-123
 _DASH_DT = re.compile(
     r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?:[ _T]+(?:at[ _]+)?|-)"
-    r"(\d{2})[.\-:_](\d{2})[.\-:_](\d{2})(?!\d)" + _AMPM
+    r"(\d{1,2})[.\-:_](\d{2})[.\-:_](\d{2})(?!\d)" + _AMPM
 )
 # signal-2020-01-02-101500
 _DASH_DCOMPACT = re.compile(

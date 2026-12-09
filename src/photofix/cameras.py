@@ -24,14 +24,16 @@ _PIXEL = {
     "7a": 2023, "8": 2023, "8a": 2024, "9": 2024, "9a": 2025, "10": 2025,
     "fold": 2023,
 }
-_PIXEL_RE = re.compile(r"pixel\s*(\d+a?|xl|fold)?(?![a-z0-9])")
+_PIXEL_RE = re.compile(r"(?<![a-z])pixel\s*(\d+a?|xl|fold)?(?![a-z0-9])")
 
 # Keys are the model with brand words removed, lowercased, letters and digits only.
 _CANON = {
     "sd200": 2004, "sd400": 2005, "sd450": 2005, "sd500": 2004, "sd600": 2005,
     "sd630": 2006, "sd750": 2007, "sd800is": 2006, "sd850is": 2007,
     "sd870is": 2007, "sd1000": 2007, "sd1100is": 2008, "ixus70": 2007,
-    "s90": 2009, "s95": 2010, "s100": 2011, "s110": 2012, "s120": 2013,
+    "s90": 2009, "s95": 2010,
+    # S100 and S110 were first the 2000/2001 Digital ELPH cameras: use the earlier year
+    "s100": 2000, "s110": 2001, "s120": 2013,
     "g7x": 2014, "g9": 2007, "g10": 2008, "g11": 2009, "g12": 2010, "g1x": 2012,
     "sx10is": 2008, "sx30is": 2010,
     "5d": 2005, "5dmarkii": 2008, "5dmarkiii": 2012, "5dmarkiv": 2016,
@@ -69,7 +71,7 @@ def release_year(make: str | None, model: str | None) -> int | None:
         if m.group(1) is None and text[m.end():].strip():
             return None
         return _IPHONE.get(m.group(1) or "")
-    if "pixel" in text:
+    if re.search(r"(?<![a-z])pixel", text) and (not make or "google" in text):
         m = _PIXEL_RE.search(text)
         if not m:
             return None

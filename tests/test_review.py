@@ -65,6 +65,17 @@ def test_run_review_records_decisions(out, capsys):
     assert decisions.approved_ids(out) == {"f-001", "f-002"}
 
 
+def test_run_review_stores_fingerprint_of_reviewed_finding(out):
+    run_review(out, ["f-001"], [], open_browser=False)
+    d = decisions.load(out)
+    assert d["f-001"]["fp"] == decisions.fingerprint(FINDINGS[0])
+    other = dict(FINDINGS[0], proposed={"date": "2021-01-01T00:00:00"})
+    assert decisions.fingerprint(other) != d["f-001"]["fp"]
+    # confidence/evidence changes do not invalidate an approval
+    same = dict(FINDINGS[0], confidence=0.1, evidence="reworded")
+    assert decisions.fingerprint(same) == d["f-001"]["fp"]
+
+
 def test_run_review_unknown_id_records_nothing(out, capsys):
     rc = run_review(out, ["f-001", "f-999"], ["f-003"], open_browser=False)
     assert rc == 2

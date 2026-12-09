@@ -36,6 +36,15 @@ FAR_KM = 50.0
 FAST_KMH = 900.0
 VERY_FAST_KMH = 3000.0
 MIN_GAP_S = 60.0
+CORROBORATE_WINDOW_S = 30 * 60
+CORROBORATE_KM = 5.0
+
+# Coarse (cell-tower / Wi-Fi) fixes: their position error can exceed any
+# plausible "impossible travel" distance, so they are not evidence.
+COARSE_ACCURACY_M = 1000.0
+COARSE_SHARE = 0.5
+ACCURACY_FACTOR = 10.0   # distances must exceed this x the reported accuracy
+FIRST_GEN_MODEL = "iPhone"   # original iPhone: no GPS chip
 
 
 def _ts(d: datetime) -> float:
@@ -180,12 +189,63 @@ def _detect_invalid(assets, ts, locs):
     return out
 
 
-def _detect_outliers(locs: list[_Loc]) -> list[Finding]:
+def _accuracy_m(a: Asset) -> float:
+    """Reported horizontal accuracy in metres; 0 when unknown (<= 0 or absent)."""
+    acc = a.extra.get("gps_accuracy") if a.extra else None
+    return float(acc) if isinstance(acc, (int, float)) and acc > 0 else 0.0
+
+
+def coarse_cameras(locs: list[_Loc]) -> set[str]:
+    """Cameras whose locations are too coarse to prove impossible travel.
+
+    The first-generation iPhone (model exactly "iPhone"), and any camera with
+    at least half of its located photos reporting `gps_accuracy` > 1000 m.
+    """
+    total: dict[str, int] = {}
+    bad: dict[str, int] = {}
+    for loc in locs:
+        a = loc[3]
+        cam = a.camera
+        total[cam] = total.get(cam, 0) + 1
+        if _accuracy_m(a) > COARSE_ACCURACY_M:
+            bad[cam] = bad.get(cam, 0) + 1
+    out = {c for c, n in total.items() if bad.get(c, 0) >= COARSE_SHARE * n}
+    out |= {loc[3].camera for loc in locs
+            if (loc[3].model or "").strip() == FIRST_GEN_MODEL}
+    return out
+
+
+def _corroborated(i: int, ts: list[float], locs: list[_Loc]) -> bool:
+    """True if another located photo within +-30 min is within 5 km of locs[i]."""
+    p = locs[i]
+    t = p[0]
+    j = i - 1
+    while j >= 0 and t - ts[j] <= CORROBORATE_WINDOW_S:
+        if _dist(p, locs[j]) <= CORROBORATE_KM:
+            return True
+        j -= 1
+    j = i + 1
+    n = len(locs)
+    while j < n and ts[j] - t <= CORROBORATE_WINDOW_S:
+        if _dist(p, locs[j]) <= CORROBORATE_KM:
+            return True
+        j += 1
+    return False
+
+
+def _detect_outliers(locs: list[_Loc], ts: list[float] | None = None) -> list[Finding]:
     """Located photo P far from both time-neighbours A and B, which agree.
 
     (A real move to a new place is not flagged: then B, the next located
     photo, is near P, so dist(P, B) > 50 km fails.)
+
+    P must also be uncorroborated (no other located photo within 30 min lies
+    within 5 km of it), and none of A, B, P may be a coarse-location camera
+    or have a reported accuracy comparable to the distances involved.
     """
+    if ts is None:
+        ts = [x[0] for x in locs]
+    coarse = coarse_cameras(locs)
     out = []
     for i in range(1, len(locs) - 1):
         a, p, b = locs[i - 1], locs[i], locs[i + 1]
@@ -197,9 +257,18 @@ def _detect_outliers(locs: list[_Loc]) -> list[Finding]:
         dap, dpb = _dist(a, p), _dist(p, b)
         if dap <= FAR_KM or dpb <= FAR_KM:
             continue
+        if coarse and (a[3].camera in coarse or p[3].camera in coarse
+                       or b[3].camera in coarse):
+            continue
+        acc_p = _accuracy_m(p[3])
+        if (max(acc_p, _accuracy_m(a[3])) / 1000 * ACCURACY_FACTOR >= dap
+                or max(acc_p, _accuracy_m(b[3])) / 1000 * ACCURACY_FACTOR >= dpb):
+            continue
         sa = dap / (max(ga, MIN_GAP_S) / 3600)
         sb = dpb / (max(gb, MIN_GAP_S) / 3600)
         if sa <= FAST_KMH or sb <= FAST_KMH:
+            continue
+        if _corroborated(i, ts, locs):
             continue
         lat, lon = _interp(p[0], a, b)
         conf = 0.9 if min(sa, sb) > VERY_FAST_KMH else 0.8
@@ -216,7 +285,12 @@ def _detect_outliers(locs: list[_Loc]) -> list[Finding]:
     return out
 
 
-def _detect_missing(trusted: list[Asset], ts, locs, skip: set[str]):
+NO_GPS_CONFIDENCE_CAP = 0.5
+NO_GPS_NOTE = "(this camera never records location; inferred from other devices)"
+
+
+def _detect_missing(trusted: list[Asset], ts, locs, skip: set[str],
+                    gps_cameras: set[str]):
     out = []
     for a in trusted:
         if a.asset_id in skip or (a.has_location and valid(a.lat, a.lon)):
@@ -226,10 +300,15 @@ def _detect_missing(trusted: list[Asset], ts, locs, skip: set[str]):
         fix = _neighbour_fix(_ts(a.date), ts, locs)
         if not fix:
             continue
+        conf, evidence = fix["conf"], f"No location; {fix['text']}"
+        if a.camera not in gps_cameras:
+            # a camera with no valid located photo anywhere: it never records
+            # GPS, so the neighbours' position is a guess about the scene
+            conf = min(conf, NO_GPS_CONFIDENCE_CAP)
+            evidence += f" {NO_GPS_NOTE}"
         out.append(Finding(
             a.asset_id, a.path, "location_missing", _current(a),
-            {"lat": fix["lat"], "lon": fix["lon"]}, fix["conf"],
-            f"No location; {fix['text']}", fix["group"]))
+            {"lat": fix["lat"], "lon": fix["lon"]}, conf, evidence, fix["group"]))
     return out
 
 
@@ -239,10 +318,18 @@ def detect(assets: list[Asset], now: datetime) -> list[Finding]:
     locs: list[_Loc] = [(_ts(a.date), a.lat, a.lon, a) for a in trusted
                         if a.has_location and valid(a.lat, a.lon)]
     ts = [x[0] for x in locs]
+    gps_cameras = {a.camera for a in assets if a.has_location and valid(a.lat, a.lon)}
 
-    invalid = _detect_invalid(assets, ts, locs)
+    outliers = _detect_outliers(locs, ts)
+    # A located photo that is itself an outlier is junk evidence: it must not
+    # make its neighbours look like they disagree.
+    bad = {f.asset_id for f in outliers}
+    clean = [x for x in locs if x[3].asset_id not in bad]
+    cts = [x[0] for x in clean]
+
+    invalid = _detect_invalid(assets, cts, clean)
     seen = {f.asset_id for f in invalid}
-    outliers = [f for f in _detect_outliers(locs) if f.asset_id not in seen]
+    outliers = [f for f in outliers if f.asset_id not in seen]
     seen |= {f.asset_id for f in outliers}
-    missing = _detect_missing(trusted, ts, locs, seen)
+    missing = _detect_missing(trusted, cts, clean, seen, gps_cameras)
     return invalid + outliers + missing

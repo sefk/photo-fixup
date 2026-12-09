@@ -153,6 +153,52 @@ def test_second_apply_changes_nothing(world, capsys):
 
 
 @needs_tools
+def test_stale_approval_is_not_applied(world, capsys):
+    root, out = world
+    make_jpeg(root / "a.jpg")
+    f = date_finding(root, "a.jpg", "2011-07-04T12:12:09-07:00")
+    write_out(out, root, [f])
+    decisions.record(out, [f.id], "approved")
+    # analyze reruns: same id, different proposal that nobody reviewed
+    f2 = date_finding(root, "a.jpg", "2012-01-01T00:00:00-07:00")
+    assert f2.id == f.id
+    write_out(out, root, [f2])
+    before = listing(root)
+    assert ap.run_apply(out) == 0
+    assert f"STALE APPROVAL {f.id}: finding changed since review; re-review it" \
+        in capsys.readouterr().out
+    assert listing(root) == before
+    assert not (out / "undo.jsonl").exists()
+    # re-reviewing binds the approval to the new proposal
+    decisions.record(out, [f.id], "approved")
+    assert ap.run_apply(out) == 0
+    assert tag(root / "a.jpg", "DateTimeOriginal") == "2012:01:01 00:00:00"
+
+
+@needs_tools
+def test_legacy_approval_without_fp_is_stale(world, capsys):
+    root, out = world
+    make_jpeg(root / "a.jpg")
+    f = date_finding(root, "a.jpg", "2011-07-04T12:12:09-07:00")
+    write_out(out, root, [f])
+    decisions.record(out, [f.id], "approved")
+    d = decisions.load(out)
+    del d[f.id]["fp"]
+    decisions.path(out).write_text(json.dumps(d))
+    before = listing(root)
+    assert ap.run_apply(out) == 0
+    assert "STALE APPROVAL" in capsys.readouterr().out
+    assert listing(root) == before
+
+
+def test_record_fingerprint_unknown_id_and_explicit_findings(tmp_path):
+    f = {"id": "f-1", "proposed": {"date": "x"}, "current": {"date": None}}
+    d = decisions.record(tmp_path, ["f-1", "f-2"], "approved", findings={"f-1": f})
+    assert d["f-1"]["fp"] == decisions.fingerprint(f)
+    assert "fp" not in d["f-2"]
+
+
+@needs_tools
 def test_undo_restores_exact_prior_tags_including_absence(world):
     root, out = world
     # a: has a date and offset but no GPS; b: has GPS and no date at all

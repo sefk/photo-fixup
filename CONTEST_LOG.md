@@ -40,5 +40,24 @@ Times are local (PST), 2026-12-08.
 | B2 fixture | haiku | 16:25 | 16:28 | 2.6 | 1 | accepted; 137 files, 29 planted errors, builds in ~2 s; sensibly resolved two contradictions in my brief (DSC numbering, implausible count 3 vs 4 listed) | none |
 | B6 review | sonnet | 16:25 | 16:28 | 2.6 | 1 | accepted pending visual check (worker did not render the UI); 17 tests; added Host-header + JSON content-type checks and server-side bulk with expect_count | none |
 | B7 apply/undo | sonnet | 16:25 | 16:29 | 3.6 | 1 | accepted; 16 tests; exact-tag undo, conflict resolution, injection-safe AppleScript ids; caught its own TZ bug in QuickTime writes | none (approval-fingerprint gap routed to B9) |
-| B3 detect-dates | sonnet | 16:25 | 16:31 | 5.5 | 1 | accepted; 131 tests; documented 9 interpretations (mismatch only vs metadata dates; firmware-default needs no same-camera photo within a year). Risk noted: rule (c) has no TZ exemption | none |
-| B4 detect-shifted | sonnet | 16:25 | 16:33 | 8 | 1 | accepted; 18 tests; added a binomial chance filter after its own perf data showed coincidental matches (4–5% residual in a saturated random world) | none |
+| B3 detect-dates | sonnet | 16:25 | 16:30 | 5.4 | 1 | accepted; 131 tests; documented 9 interpretations (mismatch only vs metadata dates; firmware-default needs no same-camera photo within a year). Risk noted: rule (c) has no TZ exemption | none |
+| B4 detect-shifted | sonnet | 16:25 | 16:31 | 6.9 | 1 | accepted; 18 tests; added a binomial chance filter after its own perf data showed coincidental matches (4–5% residual in a saturated random world) | none |
+
+### Early library preview (orchestrator, 16:31–16:34)
+Before integration finished I ran the accepted detectors directly on the
+snapshot (scratch scripts, not committed) to find tuning problems early:
+- dates: 6,310 missing / 5,407 mismatch / 3,908 implausible. 3,599 of the
+  implausible were "Canon PowerShot S100 before 2011" — the name is shared
+  with the 2000 Digital ELPH; mismatch rule (c) (EXIF vs shown) would revert
+  the owner's own fixes in Photos (e.g. EXIF 2001-01-01 vs shown 2016).
+- shifted: 7,771 findings; Method A offsets were random across 228 groups
+  (coincidental matching against dense phone streams), Method C fired on
+  iPhones whose file numbers are not time-ordered.
+- location: 43 outliers, the ones checked were two first-gen iPhones with
+  coarse fixes 55 km apart shooting the same minutes.
+Sent round-2 briefs T1/T2/T3 back to the original B4/B3/B5 workers (resumed
+with context) at 16:34.
+| T1 shifted tuning (B4 round 2) | sonnet | 16:34 | 16:36 | 2.0 | 2 | accepted; real-library date_shifted 7,771 → 84 (all Method C, 8 groups); Method A now silent on the real library (strict Bonferroni) | none |
+| B9 cli-analyze | sonnet | 16:31 | 16:36 | 4.4 | 1 | accepted with follow-ups; wired CLI/analyze/e2e + approval fingerprints. Moved the package to `src/` because `./photofix` (required wrapper) collides with a `photofix/` package dir — my design bug, its fix is right. E2E failed precision (0.42): exposed shifted Method C cross-folder sequence FPs and the GPS-less-camera location_missing question | none |
+| T2 dates tuning (B3 round 2) | sonnet | 16:34 | 16:37 | 2.6 | 2 | accepted; implausible 3,908 → 166, mismatch 5,407 → 2,021 (2,020 are conf-0.35 no-proposal EXIF flags). Found the root cause itself: "Motorola 1.3 Megapixel" matched "pixel" → Google Pixel | none |
+| T3 location tuning (B5 round 2) | sonnet | 16:34 | 16:37 | 2.3 | 2 | accepted; outliers 43 → 25; flagged that in the remaining ones the *neighbours* may be wrong (tz hint) | none |

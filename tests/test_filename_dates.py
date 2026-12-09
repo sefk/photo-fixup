@@ -17,6 +17,7 @@ from photofix.filename_dates import parse
     ("Screenshot 2019-03-02 at 10.11.12.png", (datetime(2019, 3, 2, 10, 11, 12), "second")),
     ("Screen Shot 2019-03-02 at 10.11.12 AM.png", (datetime(2019, 3, 2, 10, 11, 12), "second")),
     ("Screen Shot 2019-03-02 at 10.11.12 PM.png", (datetime(2019, 3, 2, 22, 11, 12), "second")),
+    ("Screenshot 2024-02-08 at 3.32.56 PM.heic", (datetime(2024, 2, 8, 15, 32, 56), "second")),
     ("Screen Shot 2019-03-02 at 12.05.00 AM.png", (datetime(2019, 3, 2, 0, 5, 0), "second")),
     ("Screen Shot 2019-03-02 at 12.05.00 PM.png", (datetime(2019, 3, 2, 12, 5, 0), "second")),
     ("Screen Shot 2019-03-02 at 10.11.12 PM.png", (datetime(2019, 3, 2, 22, 11, 12), "second")),
@@ -102,7 +103,8 @@ def test_leap_day():
     ("Canon", "Canon PowerShot SD750", 2007),
     ("Canon", "Canon PowerShot SD870 IS", 2007),
     ("Canon", "Canon PowerShot S95", 2010),
-    ("Canon", "Canon PowerShot S100", 2011),
+    ("Canon", "Canon PowerShot S100", 2000),   # also sold as the 2000 Digital ELPH
+    ("Canon", "Canon PowerShot S110", 2001),
     ("Canon", "PowerShot s95", 2010),
     ("NIKON CORPORATION", "NIKON D5000", 2009),
     ("NIKON", "COOLPIX S8000", 2010),
@@ -119,7 +121,7 @@ def test_release_year(make, model, year):
 
 @pytest.mark.parametrize("make,model", [
     (None, None), ("", ""), ("Apple", "iPhone 99"), ("Google", "Pixel Tablet"),
-    ("FUJIFILM", "X100"), ("Canon", "Canon PowerShot ZZ999"), ("Apple", "iPad"),
+    ("FUJIFILM", "X100"), ("Motorola", "Motorola 1.3 Megapixel"), ("Samsung", "Pixel 3"), ("Canon", "Canon PowerShot ZZ999"), ("Apple", "iPad"),
 ])
 def test_release_year_unknown(make, model):
     assert release_year(make, model) is None

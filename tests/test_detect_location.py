@@ -333,6 +333,104 @@ def test_invalid_beats_outlier_and_one_finding_per_asset():
     assert by_id(fs)["n"].issue == "location_invalid"
 
 
+# ------------------------------------------------- outlier tuning (round 2)
+
+def with_acc(a, acc):
+    a.extra["gps_accuracy"] = acc
+    return a
+
+
+def test_outlier_uncorroborated_control_fires():
+    assets = [mk("a", -10, SF), mk("p", 0, DENVER), mk("b", 10, SF)]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+
+
+def test_outlier_corroborated_by_farther_photo_is_not_flagged():
+    # q (another phone, 25 min before) is near p although a and b are not:
+    # the two phones disagree, so p is not an uncorroborated outlier.
+    assets = [mk("q", -25, near(DENVER), cam="iPhone"), mk("a", -10, SF),
+              mk("p", 0, DENVER), mk("b", 10, SF)]
+    assert [f for f in detect(assets, NOW) if f.issue == "location_outlier"] == []
+
+
+def test_outlier_corroboration_after_p_and_window_edge():
+    assets = [mk("a", -10, SF), mk("p", 0, DENVER), mk("b", 10, SF),
+              mk("q", 29, DENVER, cam="Pixel 7")]
+    assert [f for f in detect(assets, NOW) if f.issue == "location_outlier"] == []
+    # a corroborator more than 30 min away does not count
+    assets = [mk("a", -10, SF), mk("p", 0, DENVER), mk("b", 10, SF),
+              mk("q", 31, DENVER, cam="Pixel 7")]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+
+
+def test_outlier_corroboration_needs_to_be_within_5km():
+    assets = [mk("q", -25, (DENVER[0] + 0.1, DENVER[1])),  # ~11 km away
+              mk("a", -10, SF), mk("p", 0, DENVER), mk("b", 10, SF)]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+
+
+def test_outlier_interleaved_original_iphones_not_flagged():
+    # the real-library false alarm: two first-gen iPhones with coarse fixes
+    # 55 km apart, shooting the same minutes, interleaved
+    x, y = (36.2398, -121.3090), (36.3713, -121.9030)
+    assets = []
+    for i in range(6):
+        assets.append(mk(f"x{i}", 2 * i, x, cam="iPhone"))
+        assets.append(mk(f"y{i}", 2 * i + 1, y, cam="iPhone"))
+    assert detect(assets, NOW) == []
+
+
+@pytest.mark.parametrize("coarse", ["a", "p", "b"])
+def test_outlier_first_gen_iphone_is_coarse(coarse):
+    cams = {"a": "iPhone 6", "p": "iPhone 6", "b": "iPhone 6"}
+    cams[coarse] = "iPhone"
+    assets = [mk("a", -10, SF, cam=cams["a"]), mk("p", 0, DENVER, cam=cams["p"]),
+              mk("b", 10, SF, cam=cams["b"])]
+    assert detect(assets, NOW) == []
+
+
+def test_outlier_first_gen_iphone_exact_match_only():
+    assets = [mk(n, m, loc, cam="iPhone 3G") for n, m, loc in
+              [("a", -10, SF), ("p", 0, DENVER), ("b", 10, SF)]]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+
+
+def test_outlier_camera_with_mostly_inaccurate_gps_is_coarse():
+    # 3 of the camera's 4 located photos report > 1000 m accuracy
+    cam = "Pixel 7"
+    assets = [with_acc(mk("a", -10, SF, cam=cam), 5000.0),
+              with_acc(mk("p", 0, DENVER, cam=cam), 5000.0),
+              with_acc(mk("b", 10, SF, cam=cam), 5000.0),
+              with_acc(mk("z", 600, near(SF), cam=cam), 5.0)]
+    assert detect(assets, NOW) == []
+
+
+def test_outlier_camera_with_mostly_accurate_gps_is_not_coarse():
+    cam = "Pixel 7"
+    assets = [with_acc(mk("a", -10, SF, cam=cam), 5.0),
+              with_acc(mk("p", 0, DENVER, cam=cam), 5000.0),
+              with_acc(mk("b", 10, SF, cam=cam), 5.0),
+              with_acc(mk("z", 600, near(SF), cam=cam), 5.0)]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+
+
+def test_outlier_unknown_accuracy_minus_one_is_ignored():
+    assets = [with_acc(mk("a", -10, SF), -1.0), with_acc(mk("p", 0, DENVER), -1.0),
+              with_acc(mk("b", 10, SF), None)]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+
+
+def test_outlier_distance_must_exceed_ten_times_accuracy():
+    # SF-Denver is ~1,520 km, so 200 km of reported accuracy (x10) swamps it
+    big = [mk("a", -10, SF), with_acc(mk("p", 0, DENVER), 200_000.0), mk("b", 10, SF)]
+    assert detect(big, NOW) == []
+    big = [with_acc(mk("a", -10, SF), 200_000.0), mk("p", 0, DENVER), mk("b", 10, SF)]
+    assert detect(big, NOW) == []
+    # 20 km of accuracy (x10 = 200 km) does not
+    ok = [mk("a", -10, SF), with_acc(mk("p", 0, DENVER), 20_000.0), mk("b", 10, SF)]
+    assert detect(ok, NOW)[0].issue == "location_outlier"
+
+
 # ---------------------------------------------------------------- perf
 
 def test_perf_100k_assets():

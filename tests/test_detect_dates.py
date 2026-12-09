@@ -275,21 +275,42 @@ def test_gps_ignored_when_date_not_from_metadata():
     assert one([a], "date_missing").proposed is None   # missing, not a GPS mismatch
 
 
-def test_exif_date_differs_from_shown_date():
-    a = mk("IMG_0001.JPG", datetime(2015, 3, 3, 9, 0, 0), exif_date=datetime(2014, 12, 25, 8, 0, 0),
-           **IPHONE)
+def test_exif_date_edit_is_flagged_without_proposal():
+    a = mk("IMG_0001.JPG", datetime(2015, 3, 3, 9, 0, 0), tz_offset=-8 * 3600,
+           exif_date=datetime(2014, 12, 25, 8, 0, 0), **IPHONE)
     f = one([a], "date_mismatch")
-    assert f.proposed == {"date": "2014-12-25T08:00:00"}
-    assert f.confidence == 0.5
-    assert "edited deliberately" in f.evidence
-    close = mk("IMG_0002.JPG", datetime(2015, 3, 3, 9, 0, 0), exif_date=datetime(2015, 3, 3, 9, 0, 40),
-               **IPHONE)
+    assert f.proposed is None
+    assert f.confidence == 0.35
+    assert "Photos shows 2015-03-03 09:00:00" in f.evidence
+    assert "embedded date is 2014-12-25 08:00:00" in f.evidence
+    assert "check which is right" in f.evidence
+
+
+def test_exif_rule_skips_unknown_offset_small_gap_and_zone_like_gap():
+    base = dict(**IPHONE)
+    no_tz = mk("IMG_0001.JPG", datetime(2015, 3, 3, 9, 0, 0), exif_date=datetime(2014, 12, 25), **base)
+    assert run([no_tz]) == []
+    small = mk("IMG_0002.JPG", datetime(2015, 3, 3, 9, 0, 0), tz_offset=0,
+               exif_date=datetime(2015, 3, 2, 21, 0, 0), **base)    # 12 h
+    assert run([small]) == []
+    close = mk("IMG_0003.JPG", datetime(2015, 3, 3, 9, 0, 0), tz_offset=0,
+               exif_date=datetime(2015, 3, 3, 9, 0, 40), **base)
     assert run([close]) == []
+    zone = mk("IMG_0004.JPG", datetime(2015, 3, 3, 9, 0, 0), tz_offset=0,
+              exif_date=datetime(2015, 3, 3, 1, 30, 30), **base)     # 7.5 h +- 30 s
+    assert run([zone]) == []
+
+
+def test_exif_rule_skips_when_embedded_date_is_itself_implausible():
+    for bad in (datetime(2001, 1, 1, 1, 0, 0), datetime(1970, 1, 1), datetime(1985, 6, 1, 12, 0, 0)):
+        a = mk("IMG_0001.JPG", datetime(2016, 6, 27, 14, 0, 0), tz_offset=-7 * 3600,
+               exif_date=bad, **IPHONE)
+        assert run([a]) == [], bad
 
 
 def test_mismatch_takes_most_confident_candidate():
-    a = mk("IMG_20170704_101500.jpg", datetime(2017, 7, 4, 10, 20, 0),
-           exif_date=datetime(2017, 7, 4, 10, 25, 0), **IPHONE)
+    a = mk("IMG_20170704_101500.jpg", datetime(2017, 7, 4, 10, 20, 0), tz_offset=0,
+           exif_date=datetime(2017, 6, 1, 10, 25, 0), **IPHONE)
     assert one([a]).confidence == 0.8
 
 
@@ -386,3 +407,58 @@ def test_scan_skipped_except_future():
     assert run([old]) == []
     future = mk("scan_0003.jpg", datetime(2035, 1, 1), is_scan=True)
     one([future], "date_implausible")
+
+
+# ---- round 2: real-library false positives ----
+
+def test_ambiguous_camera_name_is_skipped_by_data_guard():
+    # The table says PowerShot S95 came out in 2010; this camera's photos say otherwise.
+    cam = {"make": "Canon", "model": "Canon PowerShot S95"}
+    many = [mk(f"IMG_{i:04d}.JPG", datetime(2006, 5, 1, 10, i % 60, 0), **cam) for i in range(40)]
+    assert run(many) == []
+    # a stray early photo among an otherwise correct camera is still flagged
+    ok = [mk(f"IMG_{i:04d}.JPG", datetime(2012, 5, 1, 10, i % 60, 0), **cam) for i in range(40)]
+    stray = mk("IMG_9999.JPG", datetime(2006, 5, 1, 10, 0, 0), **cam)
+    fs = run(ok + [stray])
+    assert [f.asset_id for f in fs] == ["IMG_9999.JPG"]
+    assert "existed" in fs[0].evidence
+
+
+def test_data_guard_needs_more_than_ten_photos():
+    cam = {"make": "Canon", "model": "Canon PowerShot S95"}
+    early = [mk(f"IMG_{i:04d}.JPG", datetime(2006, 5, 1, 10, i, 0), **cam) for i in range(10)]
+    assert len(run(early)) == 10
+    early.append(mk("IMG_0011.JPG", datetime(2006, 5, 1, 11, 0, 0), **cam))
+    assert run(early) == []
+
+
+def test_data_guard_ignores_defaults_when_counting():
+    cam = {"make": "Canon", "model": "Canon PowerShot S95"}
+    good = [mk(f"IMG_{i:04d}.JPG", datetime(2012, 5, 1, 10, i % 60, 0), **cam) for i in range(100)]
+    bad = [mk(f"IMG_{i:04d}.JPG", datetime(1970, 1, 1, 0, 0, i % 60), **cam) for i in range(500, 530)]
+    assert len(run(good + bad)) == 30   # the epoch photos are still implausible
+
+
+def test_s100_and_megapixel_do_not_trip_pre_release():
+    s100 = mk("IMG_0001.JPG", datetime(2003, 5, 1, 10, 0, 0), make="Canon", model="Canon PowerShot S100")
+    moto = mk("IMG_0002.JPG", datetime(2012, 5, 1, 10, 0, 0), make="Motorola", model="Motorola 1.3 Megapixel")
+    assert run([s100, moto]) == []
+
+
+def test_firmware_default_in_local_time_with_offset():
+    # 2000-12-31 17:37:07 at -07:00 is 2001-01-01 00:37:07 UTC
+    a = mk("DSC_0001.JPG", datetime(2000, 12, 31, 17, 37, 7), tz_offset=-7 * 3600, **CANON)
+    f = one([a], "date_implausible")
+    assert "firmware default 2001-01-01" in f.evidence
+    # 2010 default needs midnight minutes: only visible once converted to UTC
+    b = mk("DSC_0002.JPG", datetime(2009, 12, 31, 17, 3, 0), tz_offset=-7 * 3600, **CANON)
+    f = one([b], "date_implausible")
+    assert "2010-01-01" in f.evidence and "UTC" in f.evidence
+    # without the offset the same wall-clock time is just a 2009 photo
+    c = mk("DSC_0003.JPG", datetime(2009, 12, 31, 17, 3, 0), **CANON)
+    assert run([c]) == []
+
+
+def test_whole_hour_gap_with_a_second_or_two_of_jitter_is_a_timezone():
+    a = mk("IMG_20121013_071541.jpg", datetime(2012, 10, 13, 6, 15, 40))   # -1h01s
+    assert run([a]) == []
