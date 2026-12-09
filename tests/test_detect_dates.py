@@ -351,6 +351,54 @@ def test_shifted_accepts_a_prebuilt_sequence_index():
     assert infer_from_sequence(assets[1], assets, index) == infer_from_sequence(assets[1], assets)
 
 
+# --------------------------------------------------------------------------
+# date_shifted: signal B, interleaving with a trusted device
+# --------------------------------------------------------------------------
+
+def _interleave(count=8, first=datetime(2015, 6, 1, 1, 5, 0), step=20 * 60,
+                make="Canon", model="Canon PowerShot S95", prefix="IMG_000"):
+    """`count` photos of `make`, `step` apart from `first`."""
+    return [mk(name=f"{prefix}{i}.jpg", date=first + timedelta(seconds=i * step),
+               make=make, model=model) for i in range(count)]
+
+
+def _iphones(count=10, first=datetime(2015, 6, 1, 10, 0, 0), step=10 * 60):
+    return [mk(name=f"iPhone {i}.jpg", date=first + timedelta(seconds=i * step),
+               make="Apple", model="iPhone 4") for i in range(count)]
+
+
+def test_shifted_interleaving_run_is_shifted_back():
+    # 9 Canon photos, one every 10 min, 9 h behind the 10 iPhone photos:
+    # interleaved once shifted. (8 Canon photos 20 min apart cannot work: the
+    # 20-minute tolerance makes +8 h and +9 h tie, and the tie fails the
+    # "second-best is much worse" condition, so nothing is flagged.)
+    canon = _interleave(count=9, step=10 * 60)
+    findings = detect(canon + _iphones(), NOW)
+    assert len(findings) == 9
+    assert {f.group for f in findings} == {"shift-interleave-Canon PowerShot S95-20150601"}
+    for i, f in enumerate(findings):
+        assert f.issue == "date_shifted"
+        assert f.confidence == 0.75
+        assert f.asset_id == canon[i].asset_id
+        assert f.proposed["date"] == (datetime(2015, 6, 1, 10, 5)
+                                      + timedelta(minutes=10 * i)).isoformat()
+    assert findings[0].evidence == (
+        "9 photos from Canon PowerShot S95 are 9h 00m behind: shifted 9h they "
+        "interleave with 9 photos from Apple iPhone 4 (trusted clock)")
+
+
+def test_shifted_unshifted_photos_are_not_flagged():
+    # the Canon photos sit on the iPhone times already: nothing to shift
+    assert detect(_interleave(first=datetime(2015, 6, 1, 10, 0), step=10 * 60)
+                  + _iphones(), NOW) == []
+
+
+def test_shifted_isolated_day_is_not_flagged():
+    # 8 Canon photos on a day with no trusted photos at all
+    other_day = _interleave(first=datetime(2015, 6, 2, 1, 5, 0))
+    assert detect(other_day + _iphones(), NOW) == []
+
+
 def test_detect_20k_assets_is_fast():
     assets = []
     for i in range(20000):

@@ -47,3 +47,11 @@ Times are local (PST), 2026-12-08.
 - T4a (GPS runs + sequence index): 16:52–17:04 (11.6 min, --thinking low),
   1 round. Accepted as is. 133 tests pass; worker measured the index speedup
   (20k assets: 394 s -> 0.11 s).
+- T4b (interleave): 17:04–17:11 (6.3 min, --thinking low), 1 round.
+  Accepted with fixes. The worker correctly showed my brief's test scenario
+  could not satisfy the brief's own uniqueness rule (adjacent hour shifts tie)
+  and adjusted the test data instead of the rule, flagging it for me.
+- Orchestrator fix (~12 lines, detect_dates.py): count each run photo once
+  even if it matches several trusted devices; judge uniqueness only against
+  shifts >= 2 h from the best; limit shifts to +-14 h (dropped whole-day and
+  15–23 h shifts, which made a next-day camera run match a phone run).

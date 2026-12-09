@@ -76,11 +76,6 @@ def detect(assets: list[Asset], now: datetime | None = None) -> list[Finding]:
     return out
 
 
-def find_shifted(candidates: list[Asset], all_assets: list[Asset], now: datetime) -> list[Finding]:
-    """Filled in by task T4."""
-    return []
-
-
 # --------------------------------------------------------------------------
 # implausibility
 # --------------------------------------------------------------------------
@@ -417,6 +412,148 @@ def _shift_gps_runs(
     return out
 
 
+PHONE_MAKES = frozenset(("apple", "google", "samsung", "huawei", "xiaomi", "oneplus"))
+
+# Shifts tried by signal B: whole hours within +-14 h (time-zone sized
+# errors). Larger shifts and whole days made a camera run on the next day
+# "match" a phone run the day before.
+_SHIFTS_TO_TRY = tuple(h * 3600 for h in range(-14, 15) if h != 0)
+
+
+def _is_phone_make(make: str | None) -> bool:
+    """True for makes whose phones keep network time."""
+    return bool(make) and make.strip().lower() in PHONE_MAKES
+
+
+def _is_trusted(a: Asset) -> bool:
+    """An asset whose own clock can be believed: its GPS time agrees with it,
+    or it is a phone (phones keep network time)."""
+    if _is_phone_make(a.make):
+        return True
+    err = _gps_clock_error(a)
+    return err is not None and abs(err.total_seconds()) <= 600
+
+
+def _shift_text(seconds: int) -> str:
+    """A shift as 'Xh YYm' or as whole days."""
+    if seconds % 86400 == 0:
+        days = abs(seconds) // 86400
+        return "1 day" if days == 1 else f"{days} days"
+    return _offset_text(timedelta(seconds=seconds))
+
+
+def _hours_text(seconds: int) -> str:
+    """A shift as loosely as possible: '9h' or '1 day'."""
+    if seconds % 86400 == 0:
+        days = abs(seconds) // 86400
+        return "1 day" if days == 1 else f"{days} days"
+    return f"{abs(seconds) // 3600}h"
+
+
+def _date_runs(assets: list[Asset]) -> list[list[tuple[datetime, Asset]]]:
+    """(date, asset) pairs sorted by date, split into runs at gaps over 24 h."""
+    items = sorted(((a.date, a) for a in assets), key=lambda pair: pair[0])
+    runs: list[list[tuple[datetime, Asset]]] = []
+    for item in items:
+        if not runs or (item[0] - runs[-1][-1][0]) > timedelta(hours=24):
+            runs.append([])
+        runs[-1].append(item)
+    return runs
+
+
+def _count_interleaved(shifted: list[datetime], others) -> tuple[int, str, int]:
+    """(matched run assets, best trusted device, how many of them it matched).
+
+    A run asset counts when its shifted time is within 20 minutes of some
+    trusted time of another device; one bisect per asset per device.
+    """
+    total = 0
+    per_device: dict[str, int] = {}
+    for value in shifted:
+        hit = False
+        for device, times in others:
+            at = bisect.bisect_left(times, value)
+            close = False
+            if at < len(times) and abs((times[at] - value).total_seconds()) <= 1200:
+                close = True
+            elif at > 0 and abs((times[at - 1] - value).total_seconds()) <= 1200:
+                close = True
+            if close:
+                hit = True
+                per_device[device] = per_device.get(device, 0) + 1
+        total += hit  # each run asset counts once, however many devices match
+    if per_device:
+        best_device = min(per_device, key=lambda d: (-per_device[d], d))
+        return total, best_device, per_device[best_device]
+    return 0, "", 0
+
+
+def _interleave_run(run: list[tuple[datetime, Asset]], others) -> list[Finding] | None:
+    """One date_shifted finding per asset of a run that interleaves with a
+    trusted device's photos, or None when the run does not prove a shift."""
+    times = [dt for dt, _ in run]
+    scores = [(s, _count_interleaved([t + timedelta(seconds=s) for t in times], others)[0])
+              for s in _SHIFTS_TO_TRY]
+    # most matches first; ties go to the smallest shift
+    scores.sort(key=lambda pair: (-pair[1], abs(pair[0])))
+    best_s, best_n = scores[0]
+    # A run spanning over an hour partly matches at S*+-1h too, so judge
+    # uniqueness only against shifts at least 2 h away from the best one.
+    second_n = max((n for s, n in scores[1:] if abs(s - best_s) >= 7200), default=0)
+    unshifted = _count_interleaved(times, others)[0]
+    if not (best_n >= max(5, 0.6 * len(run)) and unshifted <= 0.2 * len(run)
+            and second_n < 0.6 * best_n):
+        return None
+    _, device, n_matched = _count_interleaved(
+        [t + timedelta(seconds=best_s) for t in times], others)
+    text = _shift_text(best_s)
+    direction = "behind" if best_s > 0 else "ahead"
+    evidence = (f"{len(run)} photos from {run[0][1].device} are {text} {direction}: "
+                f"shifted {_hours_text(best_s)} they interleave with {n_matched} photos from "
+                f"{device} (trusted clock)")
+    group = f"shift-interleave-{run[0][1].device}-{run[0][0]:%Y%m%d}"
+    return [_finding(a, "date_shifted", dt + timedelta(seconds=best_s), 0.75, evidence, group=group)
+            for dt, a in run]
+
+
+def _shift_interleave(
+    candidates: list[Asset], all_assets: list[Asset], now: datetime
+) -> list[Finding]:
+    """Signal B: runs of 5+ photos of one non-phone device, none of them
+    trusted, that interleave with another device's trusted photos once shifted
+    by a constant."""
+    trusted: dict[str, list[datetime]] = {}
+    for a in all_assets:
+        if a.is_scan or a.date_source == "file" or a.date is None:
+            continue
+        if _is_trusted(a):
+            trusted.setdefault(a.device, []).append(a.date)
+    for times in trusted.values():
+        times.sort()
+
+    by_device: dict[str, list[Asset]] = {}
+    for a in candidates:
+        if a.is_scan or a.date_source == "file" or a.date is None:
+            continue
+        by_device.setdefault(a.device, []).append(a)
+
+    out: list[Finding] = []
+    for device in sorted(by_device):
+        assets = by_device[device]
+        if any(_is_phone_make(a.make) for a in assets):
+            continue
+        others = [(d, times) for d, times in trusted.items() if d != device]
+        if not others:
+            continue
+        for run in _date_runs(assets):
+            if len(run) < 5 or any(_is_trusted(a) for _, a in run):
+                continue
+            found = _interleave_run(run, others)
+            if found:
+                out += found
+    return out
+
+
 def find_shifted(
     candidates: list[Asset], all_assets: list[Asset], now: datetime,
     index: dict | None = None,
@@ -433,7 +570,8 @@ def find_shifted(
     if out:
         found = {f.asset_id for f in out}
         candidates = [a for a in candidates if a.asset_id not in found]
-    # _shift_interleave (signal B) and _shift_sequence (signal C) go here.
+    out += _shift_interleave(candidates, all_assets, now)
+    # _shift_sequence (signal C) goes here.
     return out
 
 
