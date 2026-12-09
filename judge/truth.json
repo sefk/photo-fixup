@@ -1,0 +1,507 @@
+[
+ {
+  "asset_id": "2015-paris/IMG_2107.JPG",
+  "category": "location",
+  "issues": [
+   "location_missing"
+  ],
+  "proposed": {
+   "lat": 48.8584,
+   "lon": 2.2945
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "2015-paris/IMG_2111.JPG",
+  "category": "location",
+  "issues": [
+   "location_invalid",
+   "location_outlier"
+  ],
+  "proposed": {
+   "lat": 48.8584,
+   "lon": 2.2945
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "2015-paris/IMG_2115.JPG",
+  "category": "location",
+  "issues": [
+   "location_missing"
+  ],
+  "proposed": {
+   "lat": 48.8584,
+   "lon": 2.2945
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "2015-paris/IMG_2119.JPG",
+  "category": "location",
+  "issues": [
+   "location_outlier"
+  ],
+  "proposed": {
+   "lat": 48.8584,
+   "lon": 2.2945
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "2015-paris/IMG_2122.JPG",
+  "category": "location",
+  "issues": [
+   "location_missing"
+  ],
+  "proposed": {
+   "lat": 48.8584,
+   "lon": 2.2945
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7300.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T09:21:21-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7301.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T09:30:34-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7302.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T09:37:25-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7303.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T09:54:00-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7304.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T10:10:06-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7305.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T10:27:54-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7306.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T10:37:38-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7307.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T10:48:51-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7308.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T11:05:43-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7309.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T11:22:44-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7310.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T11:30:26-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7311.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T11:43:29-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7312.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T11:50:53-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7313.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T11:59:38-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "2018-yosemite/_MG_7314.JPG",
+  "category": "date",
+  "issues": [
+   "date_shifted",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2018-08-10T12:08:42-07:00"
+  },
+  "optional": false,
+  "note": "clock +9h vs GPS UTC"
+ },
+ {
+  "asset_id": "misc/scan_000.jpg",
+  "category": "date",
+  "issues": [
+   "date_missing"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "misc/scan_001.jpg",
+  "category": "date",
+  "issues": [
+   "date_missing"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "misc/scan_002.jpg",
+  "category": "date",
+  "issues": [
+   "date_missing"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "misc/scan_003.jpg",
+  "category": "date",
+  "issues": [
+   "date_missing"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "misc/scan_004.jpg",
+  "category": "date",
+  "issues": [
+   "date_missing"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "misc/scan_005.jpg",
+  "category": "date",
+  "issues": [
+   "date_missing"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "misc/DSC_9000.JPG",
+  "category": "date",
+  "issues": [
+   "date_implausible"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": "1970-01-01 00:00:00"
+ },
+ {
+  "asset_id": "misc/DSC_9001.JPG",
+  "category": "date",
+  "issues": [
+   "date_implausible"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": "1970-01-01 00:00:07"
+ },
+ {
+  "asset_id": "misc/DSC_9002.JPG",
+  "category": "date",
+  "issues": [
+   "date_implausible"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": "2000-01-01 00:00:12"
+ },
+ {
+  "asset_id": "misc/DSC_9003.JPG",
+  "category": "date",
+  "issues": [
+   "date_implausible"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": "1980-01-01 00:00:03"
+ },
+ {
+  "asset_id": "misc/DSC_9004.JPG",
+  "category": "date",
+  "issues": [
+   "date_implausible"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": "2031-05-05 12:00:00"
+ },
+ {
+  "asset_id": "misc/DSC_9005.JPG",
+  "category": "date",
+  "issues": [
+   "date_implausible"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": "2033-01-09 08:30:00"
+ },
+ {
+  "asset_id": "misc/DSC_9006.JPG",
+  "category": "date",
+  "issues": [
+   "date_implausible"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": "1995-07-01 13:00:00"
+ },
+ {
+  "asset_id": "misc/DSC_9007.JPG",
+  "category": "date",
+  "issues": [
+   "date_implausible"
+  ],
+  "proposed": null,
+  "optional": false,
+  "note": "1999-03-14 09:26:00"
+ },
+ {
+  "asset_id": "android/IMG_20170704_153012.jpg",
+  "category": "date",
+  "issues": [
+   "date_mismatch",
+   "date_implausible"
+  ],
+  "proposed": {
+   "date": "2017-07-04T15:30:12"
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "android/IMG_20170704_154312.jpg",
+  "category": "date",
+  "issues": [
+   "date_mismatch",
+   "date_implausible"
+  ],
+  "proposed": {
+   "date": "2017-07-04T15:43:12"
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "android/IMG_20170704_155612.jpg",
+  "category": "date",
+  "issues": [
+   "date_mismatch",
+   "date_implausible"
+  ],
+  "proposed": {
+   "date": "2017-07-04T15:56:12"
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "android/IMG_20170704_160912.jpg",
+  "category": "date",
+  "issues": [
+   "date_mismatch",
+   "date_implausible"
+  ],
+  "proposed": {
+   "date": "2017-07-04T16:09:12"
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "android/IMG_20170704_162212.jpg",
+  "category": "date",
+  "issues": [
+   "date_mismatch",
+   "date_implausible"
+  ],
+  "proposed": {
+   "date": "2017-07-04T16:22:12"
+  },
+  "optional": false,
+  "note": ""
+ },
+ {
+  "asset_id": "misc/Screenshot 2020-03-05 at 10.11.12.png",
+  "category": "date",
+  "issues": [
+   "date_missing",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2020-03-05T10:11:12"
+  },
+  "optional": true,
+  "note": ""
+ },
+ {
+  "asset_id": "misc/Screenshot 2020-03-06 at 10.11.12.png",
+  "category": "date",
+  "issues": [
+   "date_missing",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2020-03-06T10:11:12"
+  },
+  "optional": true,
+  "note": ""
+ },
+ {
+  "asset_id": "misc/Screenshot 2020-03-07 at 10.11.12.png",
+  "category": "date",
+  "issues": [
+   "date_missing",
+   "date_mismatch"
+  ],
+  "proposed": {
+   "date": "2020-03-07T10:11:12"
+  },
+  "optional": true,
+  "note": ""
+ }
+]
