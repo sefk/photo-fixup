@@ -62,3 +62,11 @@ Times are local (PST), 2026-12-08.
   IMG_ files share one group), and its consecutive-number check read
   `items[-1]` when i == 0. Now it stops at the first sequence break.
   60k-asset worst case: 0.36 s.
+
+### T5 location (briefs/T5-location.md)
+- qwen/qwen4-35b-a3b, 17:17–17:21 (3.2 min, --thinking low), 1 round.
+  Accepted with a fix. 159 tests pass.
+- Orchestrator fix (6 lines, detect_location.py): the timeline sorted UTC
+  times (assets with an offset) together with naive local times (cameras
+  without one), so a camera photo's "neighbours" were hours away. My brief
+  asked for UTC-when-known; changed to local wall time throughout.
