@@ -1,0 +1,23 @@
+[project]
+name = "photofix"
+version = "0.1.0"
+description = "Find and repair photo metadata errors (dates, locations)"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+photofix = "photofix.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: needs exiftool/ImageMagick and builds a fixture"]
