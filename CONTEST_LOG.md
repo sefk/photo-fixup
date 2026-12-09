@@ -70,3 +70,10 @@ Times are local (PST), 2026-12-08.
   times (assets with an offset) together with naive local times (cameras
   without one), so a camera photo's "neighbours" were hours away. My brief
   asked for UTC-when-known; changed to local wall time throughout.
+
+### T9 demo fixture (briefs/T9-fixture.md)
+- qwen/qwen4-35b-a3b, 17:21–17:27 (5.6 min, --thinking low), 1 round.
+  Accepted as is. 83 files, 27 planted errors; detectors score precision
+  1.00 / recall 1.00, all proposals within tolerance, no findings on the
+  negatives. 160 tests pass. (Caveat: I designed both the rules and the
+  fixture, so this measures the code against my intent, not generalisation.)
