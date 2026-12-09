@@ -39,3 +39,4 @@ Times are local (PST), 2026-12-08.
 | B5 detect-location | sonnet | 16:25 | 16:28 | 2.5 | 1 | accepted; 45 tests pass, 100k assets in 1.3 s; dropped my redundant 'new cluster' guard with a sound argument | none |
 | B2 fixture | haiku | 16:25 | 16:28 | 2.6 | 1 | accepted; 137 files, 29 planted errors, builds in ~2 s; sensibly resolved two contradictions in my brief (DSC numbering, implausible count 3 vs 4 listed) | none |
 | B6 review | sonnet | 16:25 | 16:28 | 2.6 | 1 | accepted pending visual check (worker did not render the UI); 17 tests; added Host-header + JSON content-type checks and server-side bulk with expect_count | none |
+| B7 apply/undo | sonnet | 16:25 | 16:29 | 3.6 | 1 | accepted; 16 tests; exact-tag undo, conflict resolution, injection-safe AppleScript ids; caught its own TZ bug in QuickTime writes | none (approval-fingerprint gap routed to B9) |
