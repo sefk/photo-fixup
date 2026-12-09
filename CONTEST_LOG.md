@@ -40,3 +40,4 @@ Times are local (PST), 2026-12-08.
 | B2 fixture | haiku | 16:25 | 16:28 | 2.6 | 1 | accepted; 137 files, 29 planted errors, builds in ~2 s; sensibly resolved two contradictions in my brief (DSC numbering, implausible count 3 vs 4 listed) | none |
 | B6 review | sonnet | 16:25 | 16:28 | 2.6 | 1 | accepted pending visual check (worker did not render the UI); 17 tests; added Host-header + JSON content-type checks and server-side bulk with expect_count | none |
 | B7 apply/undo | sonnet | 16:25 | 16:29 | 3.6 | 1 | accepted; 16 tests; exact-tag undo, conflict resolution, injection-safe AppleScript ids; caught its own TZ bug in QuickTime writes | none (approval-fingerprint gap routed to B9) |
+| B3 detect-dates | sonnet | 16:25 | 16:31 | 5.5 | 1 | accepted; 131 tests; documented 9 interpretations (mismatch only vs metadata dates; firmware-default needs no same-camera photo within a year). Risk noted: rule (c) has no TZ exemption | none |
