@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
 
 from . import detect
+from .apply import ApplyError, undo as run_undo
+from .apply import apply as run_apply
 from .findings import write_outputs
 from .scan_folder import scan_folder
 from .scan_library import scan_library, take_snapshot
@@ -44,6 +47,11 @@ def _parser() -> argparse.ArgumentParser:
     apply_.add_argument("--out", metavar="DIR", required=True, help="analysis output dir")
     apply_.add_argument(
         "--dry-run", action="store_true", help="print what would change, change nothing"
+    )
+    apply_.add_argument(
+        "--library-write",
+        action="store_true",
+        help="allow a real write in library mode (Photos scripting)",
     )
 
     undo = sub.add_parser("undo", help="restore values that apply changed")
@@ -116,6 +124,52 @@ def _analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def _apply(args: argparse.Namespace) -> int:
+    summary = _read_summary(args.out)
+    if summary is None:
+        print(f"no readable summary.json in {args.out}", file=sys.stderr)
+        return 2
+
+    library_mode = str(summary.get("mode") or "") == "library"
+    if library_mode and not args.dry_run and not args.library_write:
+        print(
+            "library mode writes go through the Photos scripting interface, which "
+            "changes the library itself and syncs to iCloud.\n"
+            "Nothing has been changed. Check the plan with --dry-run first, then "
+            "repeat with --library-write if you really mean it.",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        counts = run_apply(args.out, dry_run=args.dry_run)
+    except ApplyError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    return 1 if counts.get("failed") else 0
+
+
+def _undo(args: argparse.Namespace) -> int:
+    if _read_summary(args.out) is None:
+        print(f"no readable summary.json in {args.out}", file=sys.stderr)
+        return 2
+    try:
+        counts = run_undo(args.out)
+    except ApplyError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    return 1 if counts.get("failed") else 0
+
+
+def _read_summary(out_dir: str) -> dict | None:
+    try:
+        with open(os.path.join(out_dir, "summary.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
@@ -125,6 +179,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "analyze":
         return _analyze(args)
+    if args.command == "apply":
+        return _apply(args)
+    if args.command == "undo":
+        return _undo(args)
 
     print(NOT_IMPLEMENTED, file=sys.stderr)
     return 2
