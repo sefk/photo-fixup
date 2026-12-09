@@ -67,3 +67,19 @@ Tests:
 
 Done when: `uv run pytest -q` (whole suite) passes, or you report exactly
 which e2e expectations fail and why.
+
+## Addendum: approvals must bind to what was reviewed
+
+Finding ids are stable across reruns, so after a rerun of `analyze` an old
+approval would apply a *new* `proposed` value nobody reviewed. Fix:
+- `photofix/decisions.py`: `record()` also stores `"fp"`: sha1 of
+  `json.dumps({"proposed": f["proposed"], "current": f["current"]}, sort_keys=True)`
+  for each id, read from `OUT/findings.jsonl` (add an optional
+  `findings: dict[id, dict] | None` parameter; load the file when None).
+  Add `fingerprint(finding_dict) -> str`.
+- `photofix/apply.py`: only apply an approved finding whose current
+  fingerprint equals the stored one; otherwise print
+  `STALE APPROVAL <id>: finding changed since review; re-review it` and skip.
+  Decisions without "fp" (legacy) are treated as stale.
+- `photofix/review.py` keeps calling `decisions.record` (check it still works).
+- Tests in tests/test_apply.py / tests/test_review.py for the stale case.
