@@ -45,12 +45,12 @@ def canon_session(start_true, offset, n=15, first=0):
 def phone_day(start, n=20, tz=PDT, lat=37.77, lon=-122.42, canon_n=15,
               matched=12):
     """iPhone photos interleaved with the Canon shots: `matched` of them have
-    a phone shot 10-70 s away; the rest are extras elsewhere."""
+    a phone shot 10-50 s away; the rest are extras elsewhere."""
     rnd = random.Random(3)
     times = schedule(start, canon_n)
     out = []
     for k in range(matched):
-        true = times[k] + timedelta(seconds=rnd.choice([-70, -40, -10, 15, 45, 70]))
+        true = times[k] + timedelta(seconds=rnd.choice([-50, -35, -10, 15, 35, 50]))
         out.append(mk(k, IPHONE, true, tz=tz, lat=lat, lon=lon))
     for k in range(n - matched):
         true = times[-1] + timedelta(minutes=20 + 11 * k)
@@ -76,7 +76,7 @@ def test_planted_9h_session_is_flagged_with_truth():
         f = got[a.asset_id]
         assert f.issue == "date_shifted"
         assert datetime.fromisoformat(f.proposed["date"]) == true
-        assert f.confidence >= 0.9
+        assert f.confidence >= 0.8      # 0.55 + 0.15 (whole hour) + 0.1 (>=80%)
         assert f.group == "shift-Canon Canon PowerShot S95-2016-09-10"
     assert "9h00m ahead of" in got[canon[0].asset_id].evidence
     assert "iPhone 6" in got[canon[0].asset_id].evidence
@@ -98,18 +98,74 @@ def test_behind_session_with_tz_keeps_offset():
     assert "3h00m behind" in f.evidence
 
 
-def test_off_by_odd_amount_is_found_but_less_confident():
+def test_odd_offset_in_one_session_is_not_enough():
+    """Rule (a) needs a whole/half hour; rule (b) needs a second session."""
     start = datetime(2016, 9, 10, 10, 0)
-    phones = phone_day(start, 20)
-    off = timedelta(minutes=47)
     phones = phone_day(start, 13)
-    truth = canon_session(start, off)
-    got = by_id(shifted.detect(phones + [a for _, a in truth], NOW))
-    assert len(got) == 15
-    for true, a in truth:
-        d = datetime.fromisoformat(got[a.asset_id].proposed["date"])
+    truth = canon_session(start, timedelta(minutes=47))
+    assert shifted.detect(phones + [a for _, a in truth], NOW) == []
+
+
+def test_odd_offset_corroborated_by_second_session_is_found():
+    day1 = datetime(2016, 9, 10, 10, 0)
+    day2 = datetime(2016, 10, 2, 10, 0)
+    off = timedelta(minutes=47)
+    p1, p2 = phone_day(day1, 13), phone_day(day2, 13)
+    for p in p2:
+        p.asset_id += "-d2"
+    t1 = canon_session(day1, off)
+    t2 = canon_session(day2, off, first=100)
+    got = by_id(shifted.detect(p1 + p2 + [a for _, a in t1 + t2], NOW))
+    assert len(got) == 30
+    for true, a in t1 + t2:
+        f = got[a.asset_id]
+        d = datetime.fromisoformat(f.proposed["date"])
         assert abs((d - true).total_seconds()) <= 60
-        assert got[a.asset_id].confidence <= 0.9
+        assert f.confidence == 0.8       # 0.55 + 0.15 (b) + 0.1 (>=80%)
+        assert "other session" in f.evidence
+
+
+def test_different_offsets_in_different_sessions_flag_nothing():
+    day1 = datetime(2016, 9, 10, 10, 0)
+    day2 = datetime(2016, 10, 2, 10, 0)
+    p1, p2 = phone_day(day1, 13), phone_day(day2, 13)
+    for p in p2:
+        p.asset_id += "-d2"
+    t1 = canon_session(day1, timedelta(minutes=47))
+    t2 = canon_session(day2, timedelta(minutes=113), first=100)
+    assert shifted.detect(p1 + p2 + [a for _, a in t1 + t2], NOW) == []
+
+
+def test_dense_reference_stream_and_unrelated_camera_flag_nothing():
+    rnd = random.Random(5)
+    day = datetime(2020, 3, 14, 8, 0)
+    phones = [mk(i, IPHONE, day + timedelta(minutes=i), tz=PDT)
+              for i in range(600)]            # one photo a minute for 10 h
+    canon = [mk(i, CANON, day + timedelta(seconds=rnd.randrange(10 * 3600)),
+                filename=f"DSCN{i:04d}.JPG") for i in range(30)]
+    assert shifted.detect(phones + canon, NOW) == []
+
+
+def test_method_c_never_for_phones_even_with_out_of_order_numbers():
+    t0 = datetime(2018, 7, 1, 9, 0)
+    assets = []
+    for n in range(100, 130):
+        when = t0 + timedelta(minutes=30 * (n - 100))
+        if 110 <= n < 118:       # saved/received images: dated far away
+            when += timedelta(days=40)
+        assets.append(mk(n, IPHONE, when, filename=f"IMG_{n:04d}.JPG"))
+    assert shifted.detect(assets, NOW) == []
+
+
+def test_method_c_requires_contiguous_numbers_in_the_run():
+    t0 = datetime(2015, 7, 1, 9, 0)
+    assets = []
+    for n in list(range(100, 112)) + [150, 151, 152, 190] + list(range(200, 212)):
+        when = t0 + timedelta(minutes=30 * (n - 100))
+        if n in (150, 151, 152, 190):
+            when += timedelta(days=40)       # run numbers 150..190 have gaps
+        assets.append(mk(n, NIKON, when, filename=f"DSC_{n:04d}.JPG"))
+    assert shifted.detect(assets, NOW) == []
 
 
 def test_correct_interleaved_camera_flags_nothing():
@@ -301,3 +357,45 @@ def test_perf_50k_assets_20_cameras():
     assert dt < 10, f"took {dt:.1f}s"
     ids = [f.id for f in found]
     assert len(ids) == len(set(ids))
+
+
+def test_method_c_duplicate_copies_of_one_file_are_not_a_run():
+    t0 = datetime(2015, 7, 1, 9, 0)
+    assets = [mk(n, NIKON, t0 + timedelta(minutes=30 * (n - 100)),
+                 filename=f"DSC_{n:04d}.JPG") for n in range(100, 130)]
+    for k in range(4):       # four copies of DSC_0115, dated far away
+        assets.append(mk(500 + k, NIKON, t0 + timedelta(days=90, minutes=k),
+                         filename="DSC_0115.JPG"))
+    assert shifted.detect(assets, NOW) == []
+
+
+def test_fixture_party_day_periodic_slots_prefer_whole_hour_offset():
+    """Mirrors make_fixture.plan_party: an iPhone shot every 18 min (20 of
+    them, GPS-consistent), and a Canon S95 running 9 h fast that shoots 40 s
+    after every iPhone shot except each 4th. Offsets one 18-minute slot apart
+    match equally, so the whole-hour offset must win the tie."""
+    start = datetime(2016, 9, 10, 14, 0, 0)
+    phones = []
+    for i in range(20):
+        t = start + timedelta(minutes=18 * i)
+        gps = (t - timedelta(seconds=PDT)).replace(tzinfo=timezone.utc)
+        phones.append(mk(201 + i, IPHONE, t, tz=PDT, gps=gps,
+                         lat=37.87 + 0.001 * i, lon=-122.27,
+                         filename=f"IMG_{201 + i:04d}.jpg"))
+    canon, truth = [], {}
+    n = 2001
+    for i in range(20):
+        if i % 4 == 3:
+            continue
+        true_t = start + timedelta(minutes=18 * i, seconds=40)
+        a = mk(n, CANON, true_t + timedelta(hours=9),
+               filename=f"IMG_{n:04d}.jpg")
+        canon.append(a)
+        truth[a.asset_id] = true_t
+        n += 1
+    assert len(canon) == 15
+    got = by_id(shifted.detect(phones + canon, NOW))
+    assert set(got) == set(truth)
+    for aid, true_t in truth.items():
+        d = datetime.fromisoformat(got[aid].proposed["date"])
+        assert abs((d - true_t).total_seconds()) <= 2
