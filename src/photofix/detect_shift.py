@@ -141,6 +141,12 @@ def _fmt_shift(seconds: float) -> str:
     return f"{sign}{_fmt_offset_amount(seconds)}"
 
 
+def _photos(count: int) -> str:
+    """``photo`` or ``photos``, agreeing with ``count``."""
+
+    return "photo" if abs(int(count)) == 1 else "photos"
+
+
 def devices(assets: list[Asset]) -> dict[str, list[Asset]]:
     """Eligible assets grouped by camera, keys in a stable order."""
 
@@ -624,6 +630,12 @@ def check_interleaved_shifts(assets: list[Asset]) -> list[Finding]:
     run land within 15 minutes of such a photo wins, provided it moves the run
     by at least half an hour, clearly beats every rival shift, and does not
     merely confirm photos that already agreed.
+
+    Devices that set their own clocks (``sets_its_own_clock``, as in method C)
+    are never put on trial: their dates come from the network, so a run of
+    theirs disagreeing with a camera says about the camera, not them -- and
+    blaming the one device that keeps good time is exactly how this test would
+    invent a second, opposite shift for the same event.
     """
 
     epochs, owners, names = _reference_index(assets)
@@ -632,6 +644,8 @@ def check_interleaved_shifts(assets: list[Asset]) -> list[Finding]:
 
     findings: list[Finding] = []
     for device, group in devices(assets).items():
+        if sets_its_own_clock(group):
+            continue
         for run in runs_for(group):
             if len(run) < ILV_MIN_RUN or _sets_its_own_time(run):
                 continue
@@ -644,8 +658,9 @@ def check_interleaved_shifts(assets: list[Asset]) -> list[Finding]:
                 0.5 + 0.4 * (matched - as_dated) / len(run),
             )
             evidence = (
-                f"{matched} of {len(run)} photos from {_camera_name(run[0])} "
-                f"line up with {ref_total} photos from {ref_name} when moved "
+                f"{matched} of {len(run)} {_photos(len(run))} from "
+                f"{_camera_name(run[0])} line up with {ref_total} "
+                f"{_photos(ref_total)} from {ref_name} when moved "
                 f"{_fmt_shift(-shift)}; {as_dated} line up as dated"
             )
             gid = group_id(device, run[0].asset_id, shift)

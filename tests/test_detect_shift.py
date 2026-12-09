@@ -513,7 +513,8 @@ def test_more_than_half_with_offsets_means_a_self_setting_clock():
 # --------------------------------------------------------------------------
 
 
-def _iphone(minutes, base=datetime(2011, 7, 4, 10), tz=-7 * HOUR, start=0):
+def _iphone(minutes, base=datetime(2011, 7, 4, 10), tz=-7 * HOUR, start=0,
+            model="iPhone 4"):
     """Phone photos at these minute offsets: GPS time and a known offset."""
 
     assets = []
@@ -522,11 +523,11 @@ def _iphone(minutes, base=datetime(2011, 7, 4, 10), tz=-7 * HOUR, start=0):
         name = f"IMG_{4000 + start + index}.HEIC"
         assets.append(
             Asset(
-                asset_id=f"i{start + index}.jpg",
+                asset_id=f"i{start + index}-{model.replace(' ', '')}.jpg",
                 path=f"/pics/{name}",
                 filename=name,
                 make="Apple",
-                model="iPhone 4",
+                model=model,
                 date=date.isoformat(timespec="seconds"),
                 tz_offset=tz,
                 gps_utc=(date - timedelta(seconds=tz)).isoformat(timespec="seconds"),
@@ -688,6 +689,50 @@ def test_a_camera_that_keeps_its_own_time_is_not_evidence():
                     model="D90", prefix="n")                        # no offset
     canon = _camera([-4, 9, 22, 35, 48, 61, 74, 87, 100, 114], shift=9 * HOUR)
     assert check_interleaved_shifts(nikon + canon) == []
+
+
+def test_a_phone_that_sets_its_own_clock_is_never_blamed():
+    """Eight hours between the phone and the camera: only the camera is wrong.
+
+    The phone's dates carry their UTC offset all day, so it is evidence about
+    the camera and never the other way round; judging it too would invent a
+    second, opposite shift for one and the same event.
+    """
+
+    iphone = _iphone([10 * index for index in range(12)])  # 10:00-11:50
+    canon = _camera([-4, 9, 22, 35, 48, 61, 74, 87, 100, 114], shift=8 * HOUR)
+    assert sets_its_own_clock(iphone)
+    assert not sets_its_own_clock(canon)
+
+    findings = check_shifts(canon + iphone)
+
+    assert len(findings) == 10
+    assert {f.asset_id for f in findings} == {a.asset_id for a in canon}
+    assert findings[0].group == group_id("Canon PowerShot S95", "c0.jpg", 8 * HOUR)
+    by_asset = {f.asset_id: f for f in findings}
+    for asset in canon:
+        shown = parse_dt(asset.date)
+        wanted = (shown - timedelta(hours=8)).isoformat(timespec="seconds")
+        assert by_asset[asset.asset_id].proposed == {"date": wanted}
+
+
+def test_evidence_calls_one_reference_photo_one():
+    """The sentence agrees with the number of photos it names."""
+
+    iphone_x = _iphone([0], model="iPhone X")
+    # Two more references the next morning: inside the +/-15 h window, so the
+    # run has three to line up against, but past the largest shift worth
+    # testing, so they cannot pose as a rival alignment.
+    iphone_5 = _iphone([1350, 1365], start=2, model="iPhone 5")
+    canon = _camera([-3, 1, 5, 9], shift=8 * HOUR)
+
+    findings = check_shifts(canon + iphone_x + iphone_5)
+
+    assert len(findings) == 4
+    assert "line up with 1 photo from Apple iPhone X when moved -8h00m" in (
+        findings[0].evidence
+    )
+    assert findings[0].evidence.startswith("4 of 4 photos from Canon")
 
 
 def test_interleaving_needs_a_clear_win_over_rival_shifts():
