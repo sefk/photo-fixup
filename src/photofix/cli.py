@@ -7,7 +7,9 @@ import json
 import os
 import sys
 import time
+import webbrowser
 
+from . import decisions as decisions_mod
 from . import detect
 from .apply import ApplyError, undo as run_undo
 from .apply import apply as run_apply
@@ -42,6 +44,47 @@ def _parser() -> argparse.ArgumentParser:
 
     review = sub.add_parser("review", help="inspect findings and record decisions")
     review.add_argument("--out", metavar="DIR", required=True, help="analysis output dir")
+    review.add_argument(
+        "--approve", action="append", default=None, metavar="ID",
+        help="approve a finding id (repeatable)",
+    )
+    review.add_argument(
+        "--reject", action="append", default=None, metavar="ID",
+        help="reject a finding id (repeatable)",
+    )
+    review.add_argument(
+        "--clear", action="append", default=None, metavar="ID",
+        help="drop the decision for a finding id (repeatable)",
+    )
+    review.add_argument(
+        "--approve-where", action="store_true",
+        help="approve every finding matching the filters below",
+    )
+    review.add_argument(
+        "--reject-where", action="store_true",
+        help="reject every finding matching the filters below",
+    )
+    review.add_argument("--issue", metavar="ISSUE", help="filter by issue")
+    review.add_argument("--group", metavar="GROUP", help="filter by group id")
+    review.add_argument(
+        "--category", metavar="CATEGORY", help="filter by suspicious category"
+    )
+    review.add_argument(
+        "--min-confidence", metavar="X", type=float, default=None,
+        help="lowest confidence to include",
+    )
+    review.add_argument(
+        "--max-confidence", metavar="X", type=float, default=None,
+        help="highest confidence to include",
+    )
+    review.add_argument(
+        "--list", action="store_true", dest="list_findings",
+        help="print one line per finding and exit",
+    )
+    review.add_argument("--port", type=int, default=8765, help="review server port")
+    review.add_argument(
+        "--no-browser", action="store_true", help="do not open a browser window"
+    )
 
     apply_ = sub.add_parser("apply", help="write approved fixes")
     apply_.add_argument("--out", metavar="DIR", required=True, help="analysis output dir")
@@ -124,6 +167,125 @@ def _analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def _review(args: argparse.Namespace) -> int:
+    out = args.out
+    if _read_summary(out) is None:
+        print(f"no readable summary.json in {out}", file=sys.stderr)
+        return 2
+
+    bulk = (args.issue is not None or args.group is not None
+            or args.category is not None or args.min_confidence is not None
+            or args.max_confidence is not None)
+
+    if args.approve_where or args.reject_where:
+        if not bulk:
+            print(
+                "refusing to decide every finding: give a filter "
+                "(--issue, --group, --category, --min-confidence, --max-confidence)",
+                file=sys.stderr,
+            )
+            return 2
+        decision = "approved" if args.approve_where else "rejected"
+        ids = decisions_mod.select_ids(
+            decisions_mod.load_findings(out),
+            issue=args.issue,
+            min_confidence=args.min_confidence,
+            max_confidence=args.max_confidence,
+            group=args.group,
+            category=args.category,
+        )
+        try:
+            count = decisions_mod.record(out, ids, decision, via="cli")
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        print(f"{decision} {count}")
+        return 0
+
+    if args.approve or args.reject or args.clear:
+        wanted = list(args.approve or []) + list(args.reject or [])
+        unknown = sorted({str(i) for i in wanted
+                          if str(i) not in decisions_mod.known_ids(out)})
+        if unknown:  # validate first so a bad id records nothing at all
+            print("unknown finding id(s): " + ", ".join(unknown), file=sys.stderr)
+            return 2
+        try:
+            approved = decisions_mod.record(out, args.approve or [], "approved", via="cli")
+            rejected = decisions_mod.record(out, args.reject or [], "rejected", via="cli")
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        decisions_mod.clear(out, args.clear or [])
+        print(f"approved {approved}, rejected {rejected}")
+        return 0
+
+    if args.list_findings:
+        return _review_list(out)
+
+    from . import review_server
+
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"review at {url} (Ctrl-C to stop)", flush=True)
+    if not args.no_browser:
+        webbrowser.open(url)
+    return review_server.serve(out, port=args.port, show_url=False)
+
+
+def _review_list(out: str) -> int:
+    decisions = decisions_mod.load_decisions(out)
+    for finding in decisions_mod.load_findings(out):
+        entry = decisions.get(str(finding.get("id"))) or {}
+        decision = entry.get("decision") or "-"
+        current, proposed = _list_values(finding)
+        print(
+            f"{finding.get('id')} {finding.get('issue', '-')} "
+            f"{_fmt_confidence(finding.get('confidence'))} {decision} "
+            f"{finding.get('asset_id', '-')} {current} -> {proposed}"
+        )
+    return 0
+
+
+def _list_values(finding: dict) -> tuple[str, str]:
+    current = finding.get("current") or {}
+    proposed = finding.get("proposed")
+    if not isinstance(current, dict):
+        return (str(current), _fmt_value(proposed))
+    if not isinstance(proposed, dict):
+        return (_fmt_current(current), "unknown — needs manual fix")
+    return _fmt_current(current), _fmt_proposed(current, proposed)
+
+
+def _fmt_current(current: dict) -> str:
+    parts = []
+    for key in ("date", "lat", "lon", "orientation"):
+        if current.get(key) not in (None, ""):
+            parts.append(_short(str(current[key])))
+    return "|".join(parts) or "-"
+
+
+def _fmt_proposed(current: dict, proposed: dict) -> str:
+    keys = [k for k in ("date", "lat", "lon", "orientation") if k in proposed]
+    parts = []
+    for key in keys:
+        value = proposed[key]
+        if value is None and current.get(key) not in (None, ""):
+            continue  # unchanged by this fix
+        parts.append(_short("?" if value is None else str(value)))
+    return "|".join(parts) or "-"
+
+
+def _short(text: str, width: int = 19) -> str:
+    text = text.replace("\n", " ")
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def _fmt_confidence(value: object) -> str:
+    try:
+        return f"{float(value):.2f}"
+    except (TypeError, ValueError):
+        return "-"
+
+
 def _apply(args: argparse.Namespace) -> int:
     summary = _read_summary(args.out)
     if summary is None:
@@ -179,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "analyze":
         return _analyze(args)
+    if args.command == "review":
+        return _review(args)
     if args.command == "apply":
         return _apply(args)
     if args.command == "undo":

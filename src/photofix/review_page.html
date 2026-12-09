@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>photofix review</title>
+<style>
+:root {
+  --bg: #f6f6f7; --card: #ffffff; --ink: #14161a; --muted: #6b7280;
+  --line: #dfe1e5; --accent: #2b6cb0; --good: #1f7a3f; --bad: #a52a2a;
+  --warn: #8a6100; --chip: #eceef1; --thumb-bg: #e9eaec;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161a; --card: #1d2025; --ink: #e8eaed; --muted: #9aa1ab;
+    --line: #31353c; --accent: #7ab8ff; --good: #5fd08a; --bad: #ff8f8f;
+    --warn: #e8c469; --chip: #262a30; --thumb-bg: #262a30;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 15px; }
+header { position: sticky; top: 0; z-index: 3; background: var(--bg);
+  padding: .7rem .9rem .4rem; border-bottom: 1px solid var(--line); }
+h1 { margin: 0 0 .35rem; font-size: 1.05rem; display: flex; gap: .5rem; align-items: baseline; }
+h1 small { color: var(--muted); font-weight: 400; font-size: .78rem; }
+.counts { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
+.chip { background: var(--chip); border-radius: 999px; padding: .12rem .6rem; font-size: .8rem;
+  white-space: nowrap; }
+.chip b { font-weight: 650; }
+.filters { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.filters label { font-size: .78rem; color: var(--muted); display: flex; gap: .25rem;
+  align-items: center; }
+select, input[type=text], input[type=number] { background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 6px; padding: .3rem .4rem; font-size: .85rem;
+  min-width: 0; }
+input[type=search] { background: var(--card); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 6px; padding: .3rem .45rem; font-size: .85rem; flex: 1 1 9rem; min-width: 7rem; }
+input[type=number] { width: 6.5rem; }
+.bulkbar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center;
+  padding: .45rem .9rem; border-bottom: 1px solid var(--line); background: var(--card);
+  position: sticky; top: 6.6rem; z-index: 2; font-size: .85rem; }
+main { padding: .7rem .9rem 3rem; max-width: 60rem; margin: 0 auto; }
+button { background: var(--chip); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 6px; padding: .28rem .6rem; font-size: .85rem; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.approve { color: var(--good); }
+button.reject { color: var(--bad); }
+button.primary { border-color: var(--accent); }
+.card { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--line);
+  border-radius: 8px; padding: .6rem .7rem; margin-bottom: .55rem; display: grid; gap: .5rem;
+  grid-template-columns: auto minmax(0, 1fr); }
+.card.focused { outline: 2px solid var(--accent); outline-offset: 1px; }
+.card.approved { border-left-color: var(--good); }
+.card.rejected { border-left-color: var(--bad); }
+.thumb img, .thumb .ph { width: 96px; height: 96px; object-fit: cover; border-radius: 6px;
+  background: var(--thumb-bg); display: block; }
+.rowhead { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: .85rem; }
+.unknown { color: var(--warn); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
+.badge { border-radius: 999px; padding: .06rem .5rem; font-size: .72rem; text-transform: uppercase;
+  letter-spacing: .03em; background: var(--chip); color: var(--muted); }
+.badge.approved { background: var(--good); color: #fff; }
+.badge.rejected { background: var(--bad); color: #fff; }
+.issue { font-weight: 650; }
+.conf { color: var(--muted); }
+.evidence { margin: .2rem 0 0; font-size: .84rem; color: var(--ink); overflow-wrap: anywhere; }
+table.values { border-collapse: collapse; font-size: .8rem; width: 100%; max-width: 34rem; }
+table.values th, table.values td { text-align: left; padding: .12rem .5rem .12rem 0;
+  border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+table.values th { color: var(--muted); font-weight: 500; width: 6.5rem; }
+td.unknown { color: var(--warn); }
+.acts { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.nb { border-top: 1px dashed var(--line); padding-top: .4rem; }
+.strip { display: flex; gap: .35rem; overflow-x: auto; padding-bottom: .25rem; }
+.nbitem { flex: 0 0 auto; width: 96px; font-size: .68rem; color: var(--muted); text-align: center; }
+.nbitem img, .nbitem .ph { width: 96px; height: 96px; object-fit: cover; border-radius: 6px;
+  background: var(--thumb-bg); display: block; }
+.nbitem.center img, .nbitem.center .ph { outline: 3px solid var(--accent); }
+.nbitem .f { color: var(--warn); }
+.pager { display: flex; gap: .4rem; align-items: center; font-size: .85rem; margin-bottom: .6rem;
+  flex-wrap: wrap; }
+.note { color: var(--muted); font-size: .82rem; }
+.err { color: var(--bad); font-size: .85rem; }
+kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 4px; padding: 0 .25rem;
+  font-size: .72rem; }
+@media (max-width: 620px) {
+  .bulkbar { position: static; }
+  header { position: static; }
+  .card { grid-template-columns: minmax(0, 1fr); }
+  .thumb img, .thumb .ph { width: 100%; max-width: 240px; height: auto; aspect-ratio: 1 / 1; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>photofix review <small id="source"></small></h1>
+  <div class="counts" id="counts"></div>
+  <div class="filters">
+    <label>issue <select id="f-issue"><option value="">any</option></select></label>
+    <label>category <select id="f-category"><option value="">any</option></select></label>
+    <label>status <select id="f-status">
+      <option value="">any</option><option value="undecided">undecided</option>
+      <option value="approved">approved</option><option value="rejected">rejected</option>
+    </select></label>
+    <label>min conf <input id="f-min" type="number" step="0.05" min="0" max="1" placeholder="0"></label>
+    <label>group <input id="f-group" type="text" size="8" placeholder="any"></label>
+    <input id="f-q" type="search" placeholder="search asset_id or evidence">
+  </div>
+</header>
+<div class="bulkbar">
+  <span id="shown" class="note"></span>
+  <button id="bulk-approve" class="primary approve">Approve all shown</button>
+  <button id="bulk-reject" class="reject">Reject all shown</button>
+  <span class="note"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>a</kbd> approve ·
+    <kbd>r</kbd> reject · <kbd>n</kbd> neighbours</span>
+  <span id="status" class="err"></span>
+</div>
+<main>
+  <div class="pager">
+    <button id="prev">&#8592; prev</button>
+    <span id="pageinfo" class="note"></span>
+    <button id="next">next &#8594;</button>
+  </div>
+  <div id="cards"></div>
+</main>
+<script>
+"use strict";
+const PER_PAGE = 50;
+let all = [];          // findings + decision
+let summary = {};      // summary.json
+let view = [];         // filtered findings (all pages)
+let page = 0;
+let focus = -1;        // index into the rendered cards
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  issue: $("f-issue"), category: $("f-category"), status: $("f-status"),
+  min: $("f-min"), group: $("f-group"), q: $("f-q"),
+  counts: $("counts"), shown: $("shown"), pageinfo: $("pageinfo"),
+  cards: $("cards"), statusline: $("status"), source: $("source"),
+};
+
+function esc(value) {
+  const text = value === null || value === undefined ? "" : String(value);
+  return text.replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function confOf(finding) {
+  const n = Number(finding.confidence);
+  return Number.isFinite(n) ? n : null;
+}
+
+function filters() {
+  return {
+    issue: els.issue.value,
+    category: els.category.value,
+    status: els.status.value,
+    min: els.min.value === "" ? null : Number(els.min.value),
+    group: els.group.value.trim().toLowerCase(),
+    q: els.q.value.trim().toLowerCase(),
+  };
+}
+
+function filterLabel(f) {
+  const bits = [];
+  if (f.issue) bits.push("issue=" + f.issue);
+  if (f.category) bits.push("category=" + f.category);
+  if (f.status) bits.push("status=" + f.status);
+  if (f.min !== null && !Number.isNaN(f.min)) bits.push("min-confidence>=" + f.min);
+  if (f.group) bits.push("group~" + f.group);
+  if (f.q) bits.push('"' + f.q + '"');
+  return bits.length ? bits.join(" ") : "no filters";
+}
+
+function matches(finding, f) {
+  if (f.issue && finding.issue !== f.issue) return false;
+  if (f.category) {
+    const cats = new Set();
+    if (finding.category) cats.add(String(finding.category));
+    const suspicious = (finding.evidence || {}).suspicious_categories;
+    if (Array.isArray(suspicious)) suspicious.forEach((c) => cats.add(String(c)));
+    if (!cats.has(f.category)) return false;
+  }
+  if (f.status === "undecided" ? finding.decision !== null : finding.decision !== f.status) {
+    return false;
+  }
+  if (f.min !== null && !Number.isNaN(f.min)) {
+    const confidence = confOf(finding);
+    if (confidence === null || confidence < f.min - 1e-9) return false;
+  }
+  if (f.group && !String(finding.group || "").toLowerCase().includes(f.group)) return false;
+  if (f.q) {
+    const hay = [finding.asset_id, finding.id, finding.group, JSON.stringify(finding.evidence || {}),
+                 finding.issue].join(" ").toLowerCase();
+    if (!hay.includes(f.q)) return false;
+  }
+  return true;
+}
+
+function applyFilters() {
+  const f = filters();
+  view = all.filter((x) => matches(x, f));
+  page = Math.min(page, Math.max(0, Math.ceil(view.length / PER_PAGE) - 1));
+  renderCounts();
+  renderPage();
+}
+
+function statusOf(finding) {
+  return finding.decision || "undecided";
+}
+
+function renderCounts() {
+  const f = filters();
+  const byIssue = {};
+  all.forEach((x) => { byIssue[x.issue] = (byIssue[x.issue] || 0) + 1; });
+  const chips = [];
+  Object.keys(byIssue).sort().forEach((issue) => {
+    const subset = all.filter((x) => x.issue === issue);
+    const decided = subset.filter((x) => statusOf(x) !== "undecided").length;
+    chips.push(`<span class="chip"><b>${esc(issue)}</b> ${subset.length} · decided ${decided}</span>`);
+  });
+  ["approved", "rejected", "undecided"].forEach((state) => {
+    const n = all.filter((x) => statusOf(x) === state).length;
+    chips.push(`<span class="chip"><b>${state}</b> ${n}</span>`);
+  });
+  if (summary.mode) {
+    const seconds = Number(summary.scanned_seconds);
+    chips.push(`<span class="chip">${esc(summary.mode)} · ${esc(summary.assets ?? "?")} assets` +
+      (Number.isFinite(seconds) ? ` in ${seconds.toFixed(1)}s` : "") + `</span>`);
+  }
+  els.counts.innerHTML = chips.join("");
+  els.source.textContent = `${all.length} finding(s)`;
+  els.shown.textContent = `showing ${view.length} of ${all.length} (${filterLabel(f)})`;
+  $("bulk-approve").textContent = `Approve all ${view.length} shown`;
+  $("bulk-reject").textContent = `Reject all ${view.length} shown`;
+}
+
+function valueRows(finding) {
+  const current = finding.current && typeof finding.current === "object" ? finding.current : null;
+  const proposed = finding.proposed;
+  if (!current) {
+    return `<tr><th>current</th><td class="mono">${esc(JSON.stringify(finding.current ?? null))}</td>` +
+           `<th>proposed</th><td class="mono">${esc(JSON.stringify(proposed ?? null))}</td></tr>`;
+  }
+  const keys = ["date", "lat", "lon", "orientation"].filter((k) => k in current ||
+    (proposed && typeof proposed === "object" && k in proposed));
+  if (!keys.length) {
+    return `<tr><th>current</th><td class="mono">${esc(JSON.stringify(current))}</td>` +
+           `<th>proposed</th><td class="mono">${esc(JSON.stringify(proposed ?? null))}</td></tr>`;
+  }
+  const manual = proposed === null || proposed === undefined;
+  return keys.map((key) => {
+    const now = current[key];
+    let next, unsure = manual;
+    if (manual) {
+      next = '<span class="unknown">unknown — needs manual fix</span>';
+    } else if (!(key in proposed)) {
+      next = '<span style="color:var(--muted)">unchanged</span>';
+    } else if (proposed[key] === null) {
+      next = "unknown";
+      unsure = true;
+    } else {
+      next = esc(proposed[key]);
+    }
+    const nowText = now === null || now === "" || now === undefined ? "-" : esc(now);
+    return `<tr><th>${esc(key)}</th><td class="mono">${nowText}</td>` +
+           `<th>proposed</th><td class="mono${unsure ? " unknown" : ""}">${next}</td></tr>`;
+  }).join("");
+}
+
+function cardHTML(finding, index) {
+  const decision = finding.decision;
+  const raw = finding.evidence;
+  let evidenceText;
+  if (raw && typeof raw === "object") {
+    evidenceText = Object.entries(raw)
+      .map(([key, value]) => `${key}=${typeof value === "object" ? JSON.stringify(value) : value}`)
+      .join(" · ");
+  } else {
+    evidenceText = raw === null || raw === undefined ? "-" : String(raw);
+  }
+  const evidence = esc(evidenceText.slice(0, 600)) || "-";
+  const confidence = confOf(finding);
+  const group = finding.group ? String(finding.group) : "";
+  let groupSize = 0;
+  if (group) groupSize = all.filter((x) => String(x.group || "") === group).length;
+  return `
+  <article class="card ${decision || ""}${index === focus ? " focused" : ""}" data-id="${esc(finding.id)}" data-index="${index}">
+    <div class="thumb"><img loading="lazy" alt="" src="/thumb?asset=${encodeURIComponent(finding.asset_id)}"></div>
+    <div>
+      <div class="rowhead">
+        <span class="mono">${esc(finding.asset_id)}</span>
+        <span class="issue">${esc(finding.issue)}</span>
+        <span class="conf">conf ${confidence === null ? "-" : confidence.toFixed(2)}</span>
+        <span class="badge ${decision || "none"}">${decision ? esc(decision) : "undecided"}</span>
+      </div>
+      <p class="evidence">${evidence}</p>
+      <table class="values"><tbody>${valueRows(finding)}</tbody></table>
+      <div class="acts">
+        <button class="approve" data-act="approved">Approve</button>
+        <button class="reject" data-act="rejected">Reject</button>
+        <button data-act="clear">Clear</button>
+        ${group ? `<button data-act="group" data-group="${esc(group)}">Approve whole group (${groupSize})</button>` : ""}
+        <button data-act="neighbors">Neighbours</button>
+      </div>
+      <div class="nb" hidden></div>
+    </div>
+  </article>`;
+}
+
+function renderPage() {
+  const start = page * PER_PAGE;
+  const slice = view.slice(start, start + PER_PAGE);
+  els.cards.innerHTML = slice.map((finding, i) => cardHTML(finding, start + i)).join("") ||
+    '<p class="note">No findings match these filters.</p>';
+  els.pageinfo.textContent = view.length
+    ? `page ${page + 1} of ${Math.ceil(view.length / PER_PAGE)} · ${view.length} finding(s)`
+    : "0 findings";
+  if (focus >= slice.length) focus = slice.length - 1;
+  highlight();
+}
+
+function localCards() {
+  return Array.from(els.cards.querySelectorAll(".card"));
+}
+
+function highlight() {
+  localCards().forEach((card, i) => card.classList.toggle("focused", i === focus));
+  const card = localCards()[focus];
+  if (card) card.scrollIntoView({ block: "nearest" });
+}
+
+function say(message) {
+  els.statusline.textContent = message || "";
+}
+
+async function decide(ids, decision) {
+  if (!ids.length) { say("nothing selected"); return; }
+  const response = await fetch("/api/decide", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids: ids, decision: decision }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) { say(payload.error || ("request failed: " + response.status)); return; }
+  say(`${decision === "clear" ? "cleared" : decision} ${payload.count}`);
+  await load(true);
+}
+
+function idsFor(findings) {
+  return findings.map((x) => x.id).filter((x) => x !== undefined && x !== null).map(String);
+}
+
+async function showNeighbors(card, findingId) {
+  const box = card.querySelector(".nb");
+  if (!box.hidden && box.dataset.loaded === "1") { box.hidden = false; return; }
+  box.hidden = false;
+  box.innerHTML = '<span class="note">loading neighbours…</span>';
+  let payload;
+  try {
+    const response = await fetch(`/api/neighbors?id=${encodeURIComponent(findingId)}&n=6`);
+    payload = await response.json();
+  } catch (err) {
+    box.innerHTML = '<span class="err">could not load neighbours</span>';
+    return;
+  }
+  if (!payload || payload.error) {
+    box.innerHTML = `<span class="err">${esc(payload && payload.error ? payload.error : "no neighbours")}</span>`;
+    return;
+  }
+  const items = (payload.before || []).concat([payload.center], payload.after || []);
+  const cells = items.filter((x) => x).map((asset) => {
+    const isCenter = payload.center && asset.asset_id === payload.center.asset_id;
+    const flags = (asset.finding_ids || []).length
+      ? `<span class="f">${(asset.finding_ids || []).length} finding(s)</span>` : "";
+    return `<div class="nbitem${isCenter ? " center" : ""}" title="${esc(asset.asset_id)}">` +
+      `<img loading="lazy" alt="" src="/thumb?asset=${encodeURIComponent(asset.asset_id)}">` +
+      `<div>${esc(asset.date || "no date")}</div><div>${esc(asset.model || "?")}</div>${flags}</div>`;
+  });
+  box.innerHTML = `<div class="strip">${cells.join("")}</div>`;
+  box.dataset.loaded = "1";
+}
+
+els.cards.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-act]");
+  if (!button) return;
+  const card = event.target.closest(".card");
+  if (!card) return;
+  const id = card.dataset.id;
+  const act = button.dataset.act;
+  focus = Number(card.dataset.index) - page * PER_PAGE;
+  highlight();
+  if (act === "neighbors") { showNeighbors(card, id); return; }
+  if (act === "group") {
+    const group = button.dataset.group;
+    const ids = idsFor(all.filter((x) => String(x.group || "") === group));
+    if (!confirm(`Approve all ${ids.length} finding(s) in group ${group}?`)) return;
+    decide(ids, "approved");
+    return;
+  }
+  decide([id], act);
+});
+
+$("bulk-approve").addEventListener("click", () => bulk("approved"));
+$("bulk-reject").addEventListener("click", () => bulk("rejected"));
+
+function bulk(decision) {
+  if (!view.length) { say("nothing shown"); return; }
+  const message = `${decision === "approved" ? "Approve" : "Reject"} all ${view.length} ` +
+    `finding(s) matching: ${filterLabel(filters())}?`;
+  if (!confirm(message)) return;
+  decide(idsFor(view), decision);
+}
+
+$("prev").addEventListener("click", () => { if (page > 0) { page -= 1; focus = 0; renderPage(); } });
+$("next").addEventListener("click", () => {
+  if ((page + 1) * PER_PAGE < view.length) { page += 1; focus = 0; renderPage(); }
+});
+
+document.querySelectorAll(".filters select, .filters input").forEach((node) => {
+  node.addEventListener("input", () => { page = 0; focus = view.length ? 0 : -1; applyFilters(); });
+});
+
+document.addEventListener("keydown", (event) => {
+  const tag = (event.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "select" || tag === "textarea") return;
+  const cards = localCards();
+  if (!cards.length) return;
+  const current = () => cards[Math.max(0, Math.min(focus, cards.length - 1))];
+  if (event.key === "j" || event.key === "k") {
+    event.preventDefault();
+    focus = Math.max(0, Math.min(focus + (event.key === "j" ? 1 : -1), cards.length - 1));
+    highlight();
+  } else if (event.key === "a" || event.key === "r") {
+    event.preventDefault();
+    decide([current().dataset.id], event.key === "a" ? "approved" : "rejected");
+  } else if (event.key === "n") {
+    event.preventDefault();
+    showNeighbors(current(), current().dataset.id);
+  }
+});
+
+async function load(keepFilters) {
+  const response = await fetch("/api/findings");
+  const payload = await response.json();
+  all = payload.findings || [];
+  summary = payload.summary || {};
+  if (!keepFilters) fillFilterOptions();
+  applyFilters();
+}
+
+function fillFilterOptions() {
+  const options = (select, values) => {
+    const keep = select.value;
+    select.innerHTML = '<option value="">any</option>' + values.map(
+      (v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+    if (values.includes(keep)) select.value = keep;
+  };
+  const uniq = (key) => Array.from(new Set(all.map((x) => x[key])
+    .filter((v) => v !== null && v !== undefined && v !== ""))).sort();
+  options(els.issue, uniq("issue"));
+  const cats = new Set();
+  all.forEach((f) => {
+    if (f.category) cats.add(String(f.category));
+    const suspicious = (f.evidence || {}).suspicious_categories;
+    if (Array.isArray(suspicious)) suspicious.forEach((c) => cats.add(String(c)));
+  });
+  options(els.category, Array.from(cats).sort());
+}
+
+load(false);
+</script>
+</body>
+</html>

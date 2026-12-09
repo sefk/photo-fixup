@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
@@ -102,3 +103,64 @@ def decision_of(out_dir: str, finding_id: str) -> str | None:
     entry = load_decisions(out_dir).get(str(finding_id)) or {}
     value = entry.get("decision")
     return value if value in (APPROVED, REJECTED) else None
+
+
+def load_findings(out_dir: str | os.PathLike) -> list[dict]:
+    """The finding rows in OUT/findings.jsonl (empty when missing/broken)."""
+
+    from .findings import read_findings
+
+    return read_findings(str(out_dir))
+
+
+def select_ids(
+    findings: Iterable[dict],
+    *,
+    issue: str | None = None,
+    min_confidence: float | None = None,
+    max_confidence: float | None = None,
+    group: str | None = None,
+    category: str | None = None,
+) -> list[str]:
+    """Ids of the findings matching every given filter (bulk selection).
+
+    `category` matches a finding's own category or any category named in its
+    evidence (`suspicious_categories`). Findings with no usable confidence are
+    never selected by a confidence bound.
+    """
+
+    selected: list[str] = []
+    for finding in findings:
+        if issue is not None and finding.get("issue") != issue:
+            continue
+        confidence = _confidence(finding)
+        if min_confidence is not None:
+            if confidence is None or confidence < min_confidence - 1e-9:
+                continue
+        if max_confidence is not None:
+            if confidence is None or confidence > max_confidence + 1e-9:
+                continue
+        if group is not None and str(finding.get("group") or "") != str(group):
+            continue
+        if category is not None and not _has_category(finding, category):
+            continue
+        selected.append(str(finding["id"]))
+    return selected
+
+
+def _confidence(finding: dict) -> float | None:
+    try:
+        return float(finding.get("confidence", 0.0))
+    except (TypeError, ValueError):
+        return None
+
+
+def _has_category(finding: dict, category: str) -> bool:
+    if str(finding.get("category") or "") == str(category):
+        return True
+    evidence = finding.get("evidence")
+    if isinstance(evidence, dict):
+        categories = evidence.get("suspicious_categories")
+        if isinstance(categories, list) and category in [str(c) for c in categories]:
+            return True
+    return False
