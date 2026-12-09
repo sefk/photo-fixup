@@ -16,6 +16,7 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 | 3 | 03-date-shift | qwen3.8-flash-next@q8_0 | 17:03 | 18 | 1 | FAILED: no code written; 18 min of reading/thinking then `UND_ERR_SOCKET`. Re-briefed as 03b (work incrementally) | none |
 | 4 | 03b-date-shift-retry | qwen3.8-flash-next@q8_0 | 17:24 | 16 | 1 | accepted as is (175 tests). Worker correctly flagged two test bullets in my brief that contradicted the brief's own rules (7h20m sits exactly on the 300 s threshold; 8 h is the smallest fitting shift, not 9 h) and resolved them in favour of the rules | none |
 | 5 | 05-location | qwen3.8-flash-next@q8_0 | 17:46 | 9 | 1 | accepted as is (199 tests; 20k-asset perf test < 1 s) | none |
+| 6 | 08-library-scan | qwen3.8-flash-next@q8_0 | 17:56 | 10 | 1 | accepted as is (217 tests; read-only immutable open, snapshot via backup API) | none |
 
 ## Orchestrator-written code
 
