@@ -1,5 +1,7 @@
 # Brief 08: library mode scanner (Photos database snapshot + exiftool)
 
+**How to work:** start writing code within your first few steps; don't plan the whole task up front. Keep each file write short (under ~150 lines; add more with further edits) and run `uv run pytest -q` after each piece.
+
 Python project managed by `uv`, package in `src/photofix/`. Read `SPEC.md`
 ("Hard rules", "Inputs: two modes") and the existing `asset.py`,
 `scan_folder.py`, `cli.py`. Standard library only (`sqlite3`); don't install

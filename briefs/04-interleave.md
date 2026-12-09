@@ -1,5 +1,7 @@
 # Brief 04: date_shifted by interleaving with another device
 
+**How to work:** start writing code within your first few steps; don't plan the whole task up front. Keep each file write short (under ~150 lines; add more with further edits) and run `uv run pytest -q` after each piece.
+
 Python project managed by `uv`, package in `src/photofix/`. Read `SPEC.md`
 ("What counts as an error") and the existing `asset.py`, `findings.py`,
 `timeutil.py`, `detect_dates.py`, `detect_shift.py`, `detect.py`. Standard

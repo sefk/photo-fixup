@@ -1,5 +1,7 @@
 # Brief 05: location checks (location_invalid, location_missing, location_outlier)
 
+**How to work:** start writing code within your first few steps; don't plan the whole task up front. Keep each file write short (under ~150 lines; add more with further edits) and run `uv run pytest -q` after each piece.
+
 Python project managed by `uv`, package in `src/photofix/`. Read `SPEC.md`
 ("What counts as an error", "Findings format") and the existing
 `asset.py`, `findings.py`, `timeutil.py`, `detect.py`. Standard library only;

@@ -1,5 +1,7 @@
 # Brief 07: `apply` and `undo`
 
+**How to work:** start writing code within your first few steps; don't plan the whole task up front. Keep each file write short (under ~150 lines; add more with further edits) and run `uv run pytest -q` after each piece.
+
 Python project managed by `uv`, package in `src/photofix/`. Read `SPEC.md`
 ("Hard rules", the `apply`/`undo` parts of "Command-line contract") and the
 existing `cli.py`, `findings.py`, `decisions.py`, `asset.py`. Standard library

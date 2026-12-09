@@ -1,5 +1,7 @@
 # Brief 09: synthetic fixture with planted errors, and a scorer
 
+**How to work:** start writing code within your first few steps; don't plan the whole task up front. Keep each file write short (under ~150 lines; add more with further edits) and run `uv run pytest -q` after each piece.
+
 Python project managed by `uv`. Read `SPEC.md` ("What counts as an error",
 "Findings format") and `tests/fixturegen.py`. Standard library only, plus the
 external programs `exiftool`, `magick`, `ffmpeg`. Don't install packages or

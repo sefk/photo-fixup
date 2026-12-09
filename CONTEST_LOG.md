@@ -13,11 +13,14 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 |---|---|---|---|---|---|---|---|
 | 1 | 01-scan-core | qwen3.8-flash-next@q8_0 | 16:20 | 12 | 1 | accepted as is (14 tests pass) | none |
 | 2 | 02-date-checks | qwen3.8-flash-next@q8_0 | 16:33 | 26 | 1 | accepted as is (143 tests pass; it also updated test_cli for the new date_missing finding, correctly) | none |
+| 3 | 03-date-shift | qwen3.8-flash-next@q8_0 | 17:03 | 18 | 1 | FAILED: no code written; 18 min of reading/thinking then `UND_ERR_SOCKET`. Re-briefed as 03b (work incrementally) | none |
 
 ## Orchestrator-written code
 
 - `photofix` wrapper (4 lines), `pyproject.toml` edits (2 lines): scaffolding before the first brief.
 
 ## Worker failures
+
+- Brief 03 (17:03-17:22): the worker read files for 1 minute, then produced nothing for 17 minutes until the connection to LM Studio closed (`UND_ERR_SOCKET`). No files changed. Re-briefed (03b) to write in small steps. From here on every brief carries a "how to work" note asking for small writes.
 
 - Brief 01: run ended with `terminated: other side closed (UND_ERR_SOCKET)` instead of a final report; the code and tests were complete, so accepted after review.

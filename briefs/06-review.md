@@ -1,5 +1,7 @@
 # Brief 06: `review` — decisions store, CLI decisions, local web review page
 
+**How to work:** start writing code within your first few steps; don't plan the whole task up front. Keep each file write short (under ~150 lines; add more with further edits) and run `uv run pytest -q` after each piece.
+
 Python project managed by `uv`, package in `src/photofix/`. Read `SPEC.md`
 (the `review` part of "Command-line contract", "Hard rules") and the existing
 `cli.py`, `findings.py`, `asset.py`. Standard library only (`http.server`,
