@@ -26,7 +26,17 @@ def test_analyze_folder(tmp_path):
     assert s["assets_scanned"] == 3
     assert s["mode"] == "folder"
     assert s["source"] == str(root)
-    assert s["findings_total"] == 0
+    # All three files have no capture date in their metadata: date_missing.
+    assert s["findings_total"] == 3
+    assert s["by_issue"] == {"date_missing": 3}
+
+    lines = [json.loads(l) for l in findings.read_text().splitlines() if l.strip()]
+    assert {f["issue"] for f in lines} == {"date_missing"}
+    by_id = {f["asset_id"]: f for f in lines}
+    # The file name carries a full date with time: it is proposed.
+    assert by_id["IMG_20110704_031209.jpg"]["proposed"]["date"].startswith("2011-07-04T03:12:09")
+    assert by_id["nodate.jpg"]["proposed"] is None
+    assert by_id["sub/x.jpg"]["proposed"] is None
 
     lines = [json.loads(l) for l in assets.read_text().splitlines() if l.strip()]
     assert {d["asset_id"] for d in lines} == {
