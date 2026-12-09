@@ -285,7 +285,7 @@ def test_video_exif_date_is_the_conversion_date_not_the_capture():
     "exif_date",
     [
         "2011-07-04T05:12:09",  # exactly 2h: a zone, not a moment
-        "2011-07-03T13:11:09",  # -14h01m, just past the -14 h limit
+        "2011-07-03T13:11:09",  # -14h01m, a zone plus a minute
         "2011-07-04T03:26:09",  # 14m: within 120 s of a quarter-hour step
     ],
 )
@@ -293,6 +293,24 @@ def test_timezone_shaped_exif_difference_is_not_a_mismatch(exif_date):
     asset = _asset(date_source="photos", date="2011-07-04T03:12:09",
                    exif_date=exif_date)
     assert check_dates([asset], now=NOW) == []
+
+
+def test_a_zone_gap_of_up_to_twenty_six_hours_is_not_a_mismatch():
+    """A real library: shot at +13:00, shown at -08:00, 21 h apart."""
+
+    asset = _asset(filename="IMG_3921.HEIC", make="Apple", model="iPhone 11 Pro",
+                   date_source="photos", date="2019-12-26T21:34:20",
+                   exif_date="2019-12-27T18:34:20")
+    assert check_dates([asset], now=NOW) == []
+
+
+def test_a_gap_wider_than_any_two_timezones_is_a_mismatch():
+    # +14:00 against -12:00 is the widest real zone gap, 26 h; 27 h is not a zone.
+    asset = _asset(date_source="photos", date="2019-12-26T21:34:20",
+                   exif_date="2019-12-28T00:34:20")
+    finding = _one(asset)
+    assert (finding.issue, finding.confidence) == ("date_mismatch", 0.5)
+    assert "(27h apart)" in finding.evidence
 
 
 def test_embedded_date_within_a_minute_is_agreement():

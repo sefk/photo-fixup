@@ -7,7 +7,9 @@ wrong clock or a forgotten timezone looks like. Every asset in such a run gets
 a finding, all sharing one ``group``, so the owner can approve the run at once.
 
 Method A compares the run's dates against GPS time. Method C (below) uses file
-name sequence numbers. Standard library only; assets in, findings out.
+name sequence numbers. Method D compares the date embedded in each file with
+the date Photos shows, for a whole camera whose files all disagree by the same
+span. Standard library only; assets in, findings out.
 """
 
 from __future__ import annotations
@@ -20,9 +22,12 @@ from statistics import median
 
 from .asset import Asset
 from .detect_dates import (
+    EMBEDDED_TOLERANCE,
     FIRST_DIGITAL_CAMERA_YEAR,
     NO_DATE_SOURCES,
     _camera_name,
+    _human_delta,
+    _is_timezone_shape,
     proposed_date,
 )
 from .findings import Finding, make_finding
@@ -49,6 +54,11 @@ NETWORK_TIME_SHARE = 0.5  # known offsets above this share == self-setting clock
 NEIGHBOUR_WINDOW = 2 * 86400  # the neighbours must be within two days
 MAX_HOUR_SHIFT = 14 * 3600
 MAX_DAY_SHIFT = 366 * 86400
+
+# Method D: embedded EXIF dates versus what Photos shows.
+EMBEDDED_RUN_MIN_ASSETS = 5  # one clock, or a bulk adjustment, seen many times
+EMBEDDED_RUN_ROUND = 60  # gaps this close are the same gap
+EMBEDDED_RUN_CONFIDENCE = 0.7
 
 
 # --------------------------------------------------------------------------
@@ -436,6 +446,93 @@ def _block_finding(
 
 
 # --------------------------------------------------------------------------
+# method D: embedded dates that all disagree by the same span
+# --------------------------------------------------------------------------
+
+
+def _embedded_gap(asset: Asset) -> float | None:
+    """How far the date Photos shows sits behind this file's own EXIF date.
+
+    ``None`` when the asset cannot say anything about its camera's clock, when
+    the two dates agree to within a minute, or when they differ only by a
+    timezone -- there neither source claims the moment is wrong.
+    """
+
+    if asset.date_source != "photos" or asset.kind != "photo":
+        return None
+    dt = parse_dt(asset.date)
+    exif = parse_dt(asset.exif_date)
+    if dt is None or exif is None:
+        return None
+    gap = (exif - dt).total_seconds()
+    if abs(gap) <= EMBEDDED_TOLERANCE or _is_timezone_shape(gap):
+        return None
+    return gap
+
+
+def embedded_runs_for(assets: list[Asset]) -> list[tuple[int, list[Asset]]]:
+    """This device's photos, bucketed by a shared EXIF-versus-shown gap.
+
+    Each bucket holds ``(gap in whole minutes, assets in date order)`` and the
+    buckets come back in gap order. A camera whose clock was wrong, or whose
+    dates were adjusted in bulk, lands entirely in one bucket; photos whose
+    disagreements are their own business land in small ones.
+    """
+
+    buckets: dict[int, list[tuple[datetime, str, Asset]]] = {}
+    for asset in assets:
+        gap = _embedded_gap(asset)
+        if gap is None:
+            continue
+        key = int(round(gap / EMBEDDED_RUN_ROUND)) * EMBEDDED_RUN_ROUND
+        buckets.setdefault(key, []).append(
+            (parse_dt(asset.date), asset.asset_id, asset)
+        )
+
+    return [
+        (
+            key,
+            [a for _, _, a in sorted(rows, key=lambda row: (row[0], row[1]))],
+        )
+        for key, rows in sorted(buckets.items())
+    ]
+
+
+def check_embedded_runs(assets: list[Asset]) -> list[Finding]:
+    """Method D: one device whose files all disagree with Photos alike.
+
+    Only runs of five or more photos are reported; a lone disagreement is
+    rule 4's business (``date_mismatch``), not evidence about a camera.
+    """
+
+    findings: list[Finding] = []
+    for device, group in devices(assets).items():
+        for gap, run in embedded_runs_for(group):
+            if len(run) < EMBEDDED_RUN_MIN_ASSETS:
+                continue
+            side = "earlier" if gap > 0 else "later"
+            evidence = (
+                f"{len(run)} photos from {_camera_name(run[0])} show a date "
+                f"{_human_delta(gap)} {side} than the date embedded in each "
+                "file; the embedded dates are consistent with each other"
+            )
+            gid = group_id(device, run[0].asset_id, gap)
+            for asset in run:
+                findings.append(
+                    make_finding(
+                        asset,
+                        "date",
+                        "date_shifted",
+                        proposed_date(asset, parse_dt(asset.exif_date)),
+                        EMBEDDED_RUN_CONFIDENCE,
+                        evidence,
+                        gid,
+                    )
+                )
+    return findings
+
+
+# --------------------------------------------------------------------------
 # entry point
 # --------------------------------------------------------------------------
 
@@ -447,4 +544,9 @@ def check_shifts(assets: list[Asset]) -> list[Finding]:
     claimed = {f.asset_id for f in findings}
     rest = [a for a in assets if a.asset_id not in claimed]
     findings.extend(check_sequence_shifts(rest))
+    # Method B never landed; method D goes last so the methods with independent
+    # evidence about a run keep their claim on an asset.
+    claimed |= {f.asset_id for f in findings}
+    rest = [a for a in assets if a.asset_id not in claimed]
+    findings.extend(check_embedded_runs(rest))
     return findings

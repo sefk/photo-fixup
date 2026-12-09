@@ -507,6 +507,113 @@ def test_more_than_half_with_offsets_means_a_self_setting_clock():
 
 
 # --------------------------------------------------------------------------
+# method D: embedded dates that all disagree by the same span
+# --------------------------------------------------------------------------
+
+_D5000_GAP = 39003 * HOUR + 57 * 60  # one real library's constant error
+
+
+def _embedded(count=6, gap=_D5000_GAP, start=datetime(2009, 1, 2, 8, 27, 35),
+              first=0, tz=None, make="Nikon", model="D5000"):
+    """``count`` hourly photos whose shown date is ``gap`` off their own EXIF.
+
+    Stands in for a camera whose clock was wrong (or whose dates were adjusted
+    in bulk): every file agrees with the next, and all of them disagree with
+    what Photos shows.
+    """
+
+    assets = []
+    for index in range(first, first + count):
+        date = start + timedelta(hours=index - first)
+        name = f"pic-{index:02d}.JPG"
+        exif = date + timedelta(seconds=gap)
+        assets.append(
+            Asset(
+                asset_id=name,
+                path=f"/pics/{name}",
+                filename=name,
+                make=make,
+                model=model,
+                date=date.isoformat(timespec="seconds"),
+                exif_date=exif.isoformat(timespec="seconds"),
+                date_source="photos",
+                tz_offset=tz,
+            )
+        )
+    return assets
+
+
+def test_embedded_run_of_six_is_one_group():
+    assets = _embedded(count=6, tz=-8 * HOUR)
+    findings = check_shifts(assets)
+
+    assert len(findings) == 6
+    assert {f.issue for f in findings} == {"date_shifted"}
+    assert len({f.group for f in findings}) == 1
+    assert {f.confidence for f in findings} == {0.7}
+    assert findings[0].group == group_id("Nikon D5000", "pic-00.JPG", _D5000_GAP)
+
+    by_asset = {f.asset_id: f for f in findings}
+    for asset in assets:
+        assert by_asset[asset.asset_id].proposed == {
+            "date": f"{asset.exif_date}-08:00"
+        }
+
+    assert findings[0].evidence == (
+        "6 photos from Nikon D5000 show a date 39003h 57m earlier than the "
+        "date embedded in each file; the embedded dates are consistent with "
+        "each other"
+    )
+
+
+def test_a_run_of_five_is_enough():
+    assert len(check_shifts(_embedded(count=5))) == 5
+
+
+def test_four_photos_are_rule_fours_business_not_an_embedded_run():
+    assets = _embedded(count=4)
+    assert check_shifts(assets) == []
+
+    date_findings = check_dates(assets, now=datetime(2026, 12, 1))
+    assert len(date_findings) == 4
+    assert {f.issue for f in date_findings} == {"date_mismatch"}
+
+
+def test_only_the_repeated_gap_becomes_an_embedded_run():
+    many = _embedded(count=5)
+    few = _embedded(count=3, first=5, gap=-_D5000_GAP,
+                    start=datetime(2015, 5, 1, 9, 0, 0))
+    # A minute of jitter and a plain timezone: neither says anything about
+    # this camera's clock.
+    noise = _embedded(count=1, first=8, gap=30) + _embedded(
+        count=1, first=9, gap=7 * HOUR, start=datetime(2015, 5, 1, 9, 0, 0)
+    )
+
+    findings = check_shifts(many + few + noise)
+    assert sorted(f.asset_id for f in findings) == [
+        "pic-00.JPG",
+        "pic-01.JPG",
+        "pic-02.JPG",
+        "pic-03.JPG",
+        "pic-04.JPG",
+    ]
+    assert len({f.group for f in findings}) == 1
+
+
+def test_embedded_runs_are_per_camera():
+    nikon = _embedded(count=5)
+    canon = _embedded(count=4, first=20, make="Canon", model="PowerShot S95")
+    findings = check_shifts(nikon + canon)
+    assert sorted(f.asset_id for f in findings) == [
+        "pic-00.JPG",
+        "pic-01.JPG",
+        "pic-02.JPG",
+        "pic-03.JPG",
+        "pic-04.JPG",
+    ]
+
+
+# --------------------------------------------------------------------------
 # priority across the date detectors (detect.run_all)
 # --------------------------------------------------------------------------
 
@@ -540,6 +647,18 @@ def test_an_implausible_date_beats_the_shift_around_it():
     findings = run_all(assets)
     assert len(findings) == 4
     assert {f.issue for f in findings} == {"date_implausible"}
+
+
+def test_an_embedded_run_beats_the_per_photo_mismatch_it_explains():
+    assets = _embedded(count=6)
+    assert {f.issue for f in check_dates(assets, now=datetime(2026, 12, 1))} == {
+        "date_mismatch"
+    }
+
+    findings = run_all(assets)
+    assert len(findings) == 6
+    assert {f.issue for f in findings} == {"date_shifted"}
+    assert len({f.group for f in findings}) == 1
 
 
 def test_run_all_reports_each_asset_once():

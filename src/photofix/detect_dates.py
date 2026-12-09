@@ -37,6 +37,9 @@ EMBEDDED_TOLERANCE = 60  # seconds
 TIMEZONE_SHAPE_SLACK = 120
 GPS_TOLERANCE = 300  # seconds
 MAX_UTC_OFFSET = timedelta(hours=14)
+# Two zones can sit up to 26 h apart (+14:00 vs -12:00), which is how wide a
+# difference rule 4 still excuses as "the two sources disagree about the zone".
+MAX_ZONE_GAP = timedelta(hours=26)
 QUARTER_HOUR = 900  # seconds
 
 
@@ -226,11 +229,12 @@ def _filename_mismatch(
 def _is_timezone_shape(delta: float) -> bool:
     """Does this difference look like two opinions about the timezone?
 
-    Timezones come in multiples of 15 minutes within +/-14 h, so a difference
-    that lands near one of those steps says nothing about the moment.
+    Zones come in multiples of 15 minutes and two zones can sit up to 26 h
+    apart (+14:00 vs -12:00), so a difference that lands near one of those
+    steps within that span says nothing about the moment.
     """
 
-    limit = MAX_UTC_OFFSET.total_seconds()
+    limit = MAX_ZONE_GAP.total_seconds()
     steps = round(delta / QUARTER_HOUR)
     guess = max(-limit, min(limit, steps * QUARTER_HOUR))
     return abs(delta - guess) <= TIMEZONE_SHAPE_SLACK

@@ -205,6 +205,7 @@ _OTHER_MODELS_RAW = {
     "Canon PowerShot S95": 2010,
     "Canon EOS 5D Mark II": 2008,
     "NIKON D90": 2008,
+    "NIKON D5000": 2009,
     "DSC-RX100": 2012,
 }
 
