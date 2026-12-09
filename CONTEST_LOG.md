@@ -33,3 +33,14 @@ Times are local (PST), 2026-12-08.
   126 tests pass. Review found `_sequence_neighbours` scans all assets per
   candidate (O(n^2) on 97k assets); folded the fix into the T4 brief rather
   than a separate round.
+
+### T4 shifted (briefs/T4-shifted.md)
+- Attempt 1: qwen/qwen4-35b-a3b, 16:37–16:45 (7.8 min). FAILED: after
+  reading files it spent ~6 min producing one large write, then the LM Studio
+  connection dropped (`terminated: other side closed (UND_ERR_SOCKET)`). No
+  changes left in the tree. Re-briefed with "edit in small steps" and rerun.
+- Attempt 2: 16:46–16:52 (5.5 min). FAILED the same way (UND_ERR_SOCKET
+  during a long generation, no edits). 5 local-agent processes were running
+  on the machine (other teams share LM Studio). Split T4 into three briefs
+  (T4a GPS runs + sequence index, T4b interleave, T4c sequence blocks) and
+  ran with `--thinking low`.
