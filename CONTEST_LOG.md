@@ -131,7 +131,7 @@ added GPS removed), `undo` again -> 0. 200 tests pass.
 - 17:52–17:54 the user ran the library command themselves (classifier
   refused it for me). 96,938 assets, 21,771 findings, 118 s (exiftool read
   ~95k local originals; cache warm afterwards).
-- 18:00 sampled findings (metadata only). False-alarm buckets: EXIF vs
+- 17:54 sampled findings (metadata only). False-alarm buckets: EXIF vs
   shown date (3,530: whole-hour time-zone readings and video EXIF strings
   that are import dates), sequence blocks (3,101: coincidental 300+ photo
   blocks, because library mode puts all IMG_ files in one group), iPhone GPS
@@ -142,17 +142,17 @@ added GPS removed), `undo` again -> 0. 200 tests pass.
   DST runs, camera photos near phone GPS. Wrote briefs/T10-library-fixes.md.
 
 ### T10 library false-alarm fixes (briefs/T10-library-fixes.md)
-- qwen/qwen4-35b-a3b, 18:02–18:11 (8.7 min, --thinking low), 1 round.
+- qwen/qwen4-35b-a3b, 17:56–18:04 (8.7 min, --thinking low), 1 round.
   Accepted as is. 209 tests pass; demo fixture still 1.0/1.0. The worker
   rightly replaced one old test that the new rule 4 contradicts.
 
 ### T11 shift consistency (briefs/T11-shift-consistency.md)
-- 18:13 spot check (metadata only): signal B's Nikon D5000 runs needed
+- 18:05 spot check (metadata only): signal B's Nikon D5000 runs needed
   shifts of 1, 3 and 9 h within three weeks, with phone and camera both on
   Pacific time, so they are chance matches against a dense phone timeline,
   not clock errors. Signal C's remaining blocks were all on iPhones (saved
   or imported images reusing the IMG counter).
-- qwen/qwen4-35b-a3b, 18:16–18:21 (5.0 min, --thinking low), 1 round.
+- qwen/qwen4-35b-a3b, 18:07–18:11 (5.0 min, --thinking low), 1 round.
   Accepted as is. 214 tests pass; demo fixture still 1.0/1.0. The worker
   noted honestly that the new contrast test also passes without the new
   rule.
