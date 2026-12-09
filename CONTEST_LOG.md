@@ -11,8 +11,8 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 
 | # | brief | model | start | minutes | rounds | outcome | orchestrator fixes |
 |---|---|---|---|---|---|---|---|
-| 2 | 02-date-checks | qwen3.8-flash-next@q8_0 | 16:33 | 26 | 1 | accepted as is (143 tests pass; it also updated test_cli for the new date_missing finding, correctly) | none |
 | 1 | 01-scan-core | qwen3.8-flash-next@q8_0 | 16:20 | 12 | 1 | accepted as is (14 tests pass) | none |
+| 2 | 02-date-checks | qwen3.8-flash-next@q8_0 | 16:33 | 26 | 1 | accepted as is (143 tests pass; it also updated test_cli for the new date_missing finding, correctly) | none |
 
 ## Orchestrator-written code
 
