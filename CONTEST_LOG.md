@@ -7,6 +7,9 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 - 16:19 design start (read spec, inspected snapshot schema read-only with `immutable=1`)
 - 16:20 build start (brief 01 launched; briefs 02-09 written while it ran)
 
+- 18:00 first library run (DB only); detector false alarms fed back as briefs 10, 11, 12
+- 19:15 verify: folder-mode E2E on my scratch fixture (analyze, review approve/reject, dry-run, apply, re-apply, undo, undo again); review page screenshots with images disabled
+
 ## Worker tasks
 
 | # | brief | model | start | minutes | rounds | outcome | orchestrator fixes |
@@ -21,6 +24,7 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 | 8 | 10-tuning | qwen3.8-flash-next@q8_0 | 18:27 | 15 | 1 | accepted as is (251 tests), from my analysis of the first DB-only library run | none |
 | 9 | 06-review | qwen3.8-flash-next@q8_0 | 18:42 | 23 | 1 | accepted (267 tests). I killed its review server process at 19:11: the worker had started `photofix review` in the foreground and sat blocked on it for 9 min | none (process kill only) |
 | 10 | 11-seq-tz | qwen3.8-flash-next@q8_0 | 19:22 | 10 | 1 | accepted as is (272 tests) | none |
+| 11 | 06-feedback-1 (session of task 9) | qwen3.8-flash-next@q8_0 | 19:33 | 2 | 2nd round of 06 | accepted. Sent back because my screenshot showed "0 of 6" findings: the status filter treated "any" as a status, and the summary chip read a wrong key | none |
 
 ## Orchestrator-written code
 
