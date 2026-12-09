@@ -184,3 +184,10 @@ added GPS removed), `undo` again -> 0. 200 tests pass.
   photos now surface as date_mismatch: their EXIF says 2013-06-15 but
   Photos shows 2009-01-02 (before the D5000 shipped), so the date was
   changed in Photos. Reverting to EXIF is the plausible fix.
+
+### Library run 3, final (user, 22:37)
+- With T12: 96,938 assets, 12,841 findings, 17 s. Matched the preview
+  exactly: date_missing 6,056, location_missing 5,817, date_mismatch 667,
+  date_implausible 168, location_outlier 85, date_shifted 48. Confidence
+  0.5–0.7: 8,635; 0.7–0.9: 2,700; 0.9–1.0: 1,506.
+- 22:38 library phase end; REPORT.md final.
