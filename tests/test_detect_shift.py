@@ -1,4 +1,4 @@
-"""date_shifted: GPS time runs and file sequence numbers."""
+"""date_shifted: GPS time, interleaved devices, file sequence numbers."""
 
 from datetime import datetime, timedelta
 
@@ -7,7 +7,9 @@ import pytest
 from photofix.asset import Asset
 from photofix.detect import run_all
 from photofix.detect_dates import check_dates
+from photofix.timeutil import parse_dt
 from photofix.detect_shift import (
+    check_interleaved_shifts,
     check_shifts,
     device_key,
     group_id,
@@ -504,6 +506,196 @@ def test_more_than_half_with_offsets_means_a_self_setting_clock():
     assert sets_its_own_clock(group)  # three of four
     assert sets_its_own_clock(_canon_run(count=1, tz=-8 * HOUR))
     assert not sets_its_own_clock([])
+
+
+# --------------------------------------------------------------------------
+# method B: another device's photos, interleaved
+# --------------------------------------------------------------------------
+
+
+def _iphone(minutes, base=datetime(2011, 7, 4, 10), tz=-7 * HOUR, start=0):
+    """Phone photos at these minute offsets: GPS time and a known offset."""
+
+    assets = []
+    for index, minutes in enumerate(minutes):
+        date = base + timedelta(minutes=minutes)
+        name = f"IMG_{4000 + start + index}.HEIC"
+        assets.append(
+            Asset(
+                asset_id=f"i{start + index}.jpg",
+                path=f"/pics/{name}",
+                filename=name,
+                make="Apple",
+                model="iPhone 4",
+                date=date.isoformat(timespec="seconds"),
+                tz_offset=tz,
+                gps_utc=(date - timedelta(seconds=tz)).isoformat(timespec="seconds"),
+                date_source="exif",
+            )
+        )
+    return assets
+
+
+def _camera(minutes, shift=0, base=datetime(2011, 7, 4, 10), start=0,
+            make="Canon", model="PowerShot S95", prefix="c"):
+    """Camera photos at these minute offsets, dated ``shift`` seconds wrong.
+
+    No offset and no GPS: this camera's clock is the thing on trial.
+    """
+
+    assets = []
+    for index, minutes in enumerate(minutes):
+        date = base + timedelta(minutes=minutes, seconds=shift)
+        name = f"IMG_{7000 + start + index}.JPG"
+        assets.append(
+            Asset(
+                asset_id=f"{prefix}{start + index}.jpg",
+                path=f"/pics/{name}",
+                filename=name,
+                make=make,
+                model=model,
+                date=date.isoformat(timespec="seconds"),
+                date_source="exif",
+            )
+        )
+    return assets
+
+
+def test_trip_where_camera_clock_is_nine_hours_ahead():
+    """The Canon followed the iPhone all day, and dated it nine hours on."""
+
+    iphone = _iphone([10 * index for index in range(12)])  # 10:00-11:50
+    canon = _camera([-4, 9, 22, 35, 48, 61, 74, 87, 100, 114], shift=9 * HOUR)
+
+    findings = check_shifts(canon + iphone)
+
+    assert len(findings) == 10
+    assert {f.asset_id for f in findings} == {a.asset_id for a in canon}
+    assert {f.issue for f in findings} == {"date_shifted"}
+    assert len({f.group for f in findings}) == 1
+    assert findings[0].group == group_id("Canon PowerShot S95", "c0.jpg", 9 * HOUR)
+    assert {f.confidence for f in findings} == {0.85}
+
+    by_asset = {f.asset_id: f for f in findings}
+    for asset in canon:
+        shown = parse_dt(asset.date)
+        wanted = (shown - timedelta(hours=9)).isoformat(timespec="seconds")
+        assert by_asset[asset.asset_id].proposed == {"date": wanted}
+
+    assert findings[0].evidence == (
+        "10 of 10 photos from Canon PowerShot S95 line up with 12 photos "
+        "from Apple iPhone 4 when moved -9h00m; 0 line up as dated"
+    )
+
+
+def test_partly_overlapping_runs_shifted_by_one_hour():
+    """Canon photos an hour late, two of them near a phone photo anyway.
+
+    Those two are not nearly enough to leave the run alone: all eight line up
+    once it moves an hour back.
+    """
+
+    iphone = _iphone([0, 110, 155, 265, 310, 385, 495, 605])
+    canon = _camera([-4, 99, 167, 259, 301, 390, 490, 614], shift=HOUR)
+
+    findings = check_shifts(canon + iphone)
+
+    assert len(findings) == 8
+    assert {f.asset_id for f in findings} == {a.asset_id for a in canon}
+    assert len({f.group for f in findings}) == 1
+    assert findings[0].group == group_id("Canon PowerShot S95", "c0.jpg", HOUR)
+
+    by_asset = {f.asset_id: f for f in findings}
+    for asset in canon:
+        shown = parse_dt(asset.date)
+        wanted = (shown - timedelta(hours=1)).isoformat(timespec="seconds")
+        assert by_asset[asset.asset_id].proposed == {"date": wanted}
+
+    # Two of eight line up as dated, so confidence stops short of the cap.
+    assert findings[0].evidence.endswith("when moved -1h00m; 2 line up as dated")
+    assert {f.confidence for f in findings} == {0.8}
+
+
+def test_runs_that_genuinely_interleave_are_left_alone():
+    """Camera and phone alternated every few minutes: nothing is wrong."""
+
+    iphone = _iphone([6 * index for index in range(10)])
+    canon = _camera([6 * index + 3 for index in range(10)])
+    assert check_shifts(canon + iphone) == []
+
+
+def test_morning_camera_and_evening_phone_have_no_common_shift():
+    """Different outings: no single move lines up most of either one."""
+
+    iphone = _iphone([480, 575, 670, 755, 850], base=datetime(2011, 7, 4, 8))
+    canon = _camera([0, 25, 40, 85, 140, 170], base=datetime(2011, 7, 4, 8))
+    assert check_shifts(canon + iphone) == []
+
+
+def test_two_reference_photos_are_not_enough():
+    """A run needs three other devices' photos to line up against."""
+
+    iphone = _iphone([0, 60])
+    canon = _camera([540, 570, 600], shift=9 * HOUR)
+    assert check_shifts(canon + iphone) == []
+
+
+def test_a_run_of_two_is_not_a_shifted_run():
+    iphone = _iphone([10 * index for index in range(12)])
+    canon = _camera([-4, 114], shift=9 * HOUR)
+    assert check_shifts(canon + iphone) == []
+
+
+def test_a_camera_that_states_its_own_time_is_not_judged_by_interleaving():
+    """GPS time and a known offset already answer "when"; nothing to infer."""
+
+    iphone = _iphone([10 * index for index in range(12)])
+    canon = _camera([-4, 9, 22, 35, 48, 61, 74, 87, 100, 114], shift=9 * HOUR)
+    for asset in canon:
+        asset.tz_offset = -7 * HOUR
+        shown = parse_dt(asset.date)
+        utc = shown - timedelta(hours=9) + timedelta(seconds=7 * HOUR)
+        asset.gps_utc = utc.isoformat(timespec="seconds")
+
+    assert check_interleaved_shifts(canon + iphone) == []
+
+    findings = check_shifts(canon + iphone)
+    assert len(findings) == 10
+    # Method A owns this run, and says so in its own words.
+    assert "GPS time" in findings[0].evidence
+
+
+def test_a_run_already_shifted_by_gps_is_not_reported_twice():
+    """Method A claimed the run; method B has nothing left to add."""
+
+    canon = _canon_run(count=5, start_hour=10, gps_lag=[9 * HOUR] * 4)
+    iphone = _iphone([0, 30, 60, 90, 120], base=datetime(2011, 7, 4, 1))
+
+    findings = check_shifts(canon + iphone)
+
+    assert len(findings) == 5
+    assert len({f.asset_id for f in findings}) == 5
+    assert {f.group for f in findings} == {
+        group_id("Canon PowerShot S95", "c0.jpg", 9 * HOUR)
+    }
+    assert "GPS time" in findings[0].evidence
+
+
+def test_a_camera_that_keeps_its_own_time_is_not_evidence():
+    """Two mystery clocks prove nothing about each other."""
+
+    nikon = _camera([10 * index for index in range(12)], make="Nikon",  # no GPS
+                    model="D90", prefix="n")                        # no offset
+    canon = _camera([-4, 9, 22, 35, 48, 61, 74, 87, 100, 114], shift=9 * HOUR)
+    assert check_interleaved_shifts(nikon + canon) == []
+
+
+def test_interleaving_needs_a_clear_win_over_rival_shifts():
+    """Regular half-hour spacing aliases onto several shifts at once."""
+
+    iphone = _iphone([50 * index for index in range(8)])
+    canon = _camera([50 * index + 3 + 9 * 60 for index in range(8)], shift=9 * HOUR)
+    assert check_shifts(canon + iphone) == []
 
 
 # --------------------------------------------------------------------------

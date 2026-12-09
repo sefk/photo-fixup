@@ -6,10 +6,11 @@ with itself and disagrees with the world by the same offset, which is what a
 wrong clock or a forgotten timezone looks like. Every asset in such a run gets
 a finding, all sharing one ``group``, so the owner can approve the run at once.
 
-Method A compares the run's dates against GPS time. Method C (below) uses file
-name sequence numbers. Method D compares the date embedded in each file with
-the date Photos shows, for a whole camera whose files all disagree by the same
-span. Standard library only; assets in, findings out.
+Method A compares the run's dates against GPS time. Method B (below) finds a
+run that lines up with another device's photos once it is moved by a constant.
+Method C uses file name sequence numbers. Method D compares the date embedded
+in each file with the date Photos shows, for a whole camera whose files all
+disagree by the same span. Standard library only; assets in, findings out.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from bisect import bisect_left, bisect_right
 from datetime import datetime, timedelta
 from statistics import median
 
@@ -54,6 +56,20 @@ NETWORK_TIME_SHARE = 0.5  # known offsets above this share == self-setting clock
 NEIGHBOUR_WINDOW = 2 * 86400  # the neighbours must be within two days
 MAX_HOUR_SHIFT = 14 * 3600
 MAX_DAY_SHIFT = 366 * 86400
+
+# Method B: interleaving with another device's photos.
+ILV_MIN_RUN = 3  # a run of two proves little on its own
+ILV_MIN_REFS = 3  # and so does lining up against two photos
+ILV_WINDOW = 15 * 3600  # how far around a run to look for other devices
+ILV_TOLERANCE = 15 * 60  # this close is "the same moment"
+ILV_STEP = 15 * 60  # clock errors come in quarter hours at worst
+ILV_MAX_SHIFT = 14 * 3600
+ILV_MIN_SHIFT = 30 * 60  # smaller than this is jitter, not a shifted run
+ILV_MIN_SCORE = 0.6  # share of the run that must line up at the shift
+ILV_MAX_ZERO_SCORE = 0.3  # share allowed to line up as already dated
+ILV_MARGIN = 0.2  # the best shift must beat its nearest rival by this much
+ILV_RIVAL_GAP = 3600  # a rival is more than an hour away from the best shift
+ILV_MAX_CONFIDENCE = 0.85
 
 # Method D: embedded EXIF dates versus what Photos shows.
 EMBEDDED_RUN_MIN_ASSETS = 5  # one clock, or a bulk adjustment, seen many times
@@ -446,6 +462,210 @@ def _block_finding(
 
 
 # --------------------------------------------------------------------------
+# method B: another device's photos, interleaved
+# --------------------------------------------------------------------------
+
+
+def _epoch(dt: datetime) -> int:
+    """A naive datetime as whole seconds on a fixed, DST-free scale.
+
+    Only differences matter here, and ``datetime.timestamp()`` would let the
+    machine's daylight saving rules bend them by an hour.
+    """
+
+    return dt.toordinal() * 86400 + dt.hour * 3600 + dt.minute * 60 + dt.second
+
+
+def is_reference(asset: Asset) -> bool:
+    """Can this asset stand in for the truth about when something happened?
+
+    A reference device states its own moment: GPS time, or a date that came
+    with a UTC offset and so was set from a network clock. A camera whose
+    clock is a mystery cannot be evidence against another one.
+    """
+
+    return is_eligible(asset) and (
+        bool(asset.gps_utc) or asset.tz_offset is not None
+    )
+
+
+def _reference_index(
+    assets: list[Asset],
+) -> tuple[list[int], list[str], dict[str, str]]:
+    """Every reference asset as (epoch seconds, device key), in date order.
+
+    One sorted list for all devices, so a run can find its neighbours with two
+    bisects instead of walking the library. The third value maps each device
+    key to the camera name to call it in the evidence.
+    """
+
+    names: dict[str, str] = {}
+    rows: list[tuple[float, str]] = []
+    for asset in assets:
+        if not is_reference(asset):
+            continue
+        key = device_key(asset)
+        names.setdefault(key, _camera_name(asset))
+        rows.append((_epoch(parse_dt(asset.date)), key))
+
+    rows.sort()
+    return [r[0] for r in rows], [r[1] for r in rows], names
+
+
+def _sets_its_own_time(run: list[Asset]) -> bool:
+    """Does most of this run already carry its own answer to "when"?
+
+    Such a run is method A's business (GPS time) or needs no help at all; the
+    interleaving test only makes sense for a camera that guesses.
+    """
+
+    timed = sum(
+        1 for asset in run if asset.tz_offset is not None or asset.gps_utc
+    )
+    return timed > len(run) * NETWORK_TIME_SHARE
+
+
+def _matches(dates: list[int], refs: list[int], shift: int) -> int:
+    """How many of ``dates - shift`` land within 15 minutes of a reference."""
+
+    hits = 0
+    tolerance = ILV_TOLERANCE
+    for value in dates:
+        target = value - shift
+        index = bisect_left(refs, target - tolerance)
+        if index < len(refs) and refs[index] <= target + tolerance:
+            hits += 1
+    return hits
+
+
+def _best_shift(
+    counts: list[int], candidates: list[int]
+) -> tuple[int, int, int]:
+    """``(best shift, best count, best count among distant rivals)``.
+
+    Ties go to the smallest shift in absolute value; a rival is any candidate
+    more than an hour away from the winner.
+    """
+
+    order = sorted(
+        range(len(candidates)), key=lambda i: (abs(candidates[i]), candidates[i])
+    )
+    best_index = order[0]
+    for index in order:
+        if counts[index] > counts[best_index]:
+            best_index = index
+
+    winner = candidates[best_index]
+    rival = max(
+        (
+            counts[index]
+            for index, candidate in enumerate(candidates)
+            if abs(candidate - winner) > ILV_RIVAL_GAP
+        ),
+        default=0,
+    )
+    return winner, counts[best_index], rival
+
+
+def _interleaved_run(
+    run: list[Asset], epochs: list[int], owners: list[str],
+    names: dict[str, str], device: str,
+) -> tuple[int, int, int, str, int] | None:
+    """The shift that interleaves ``run`` with other devices, if there is one.
+
+    Returns ``(shift seconds, matches at the shift, matches as dated, name of
+    the reference device that matched most, how many photos that device has in
+    the window)``, or ``None`` when the run says nothing: too few photos either
+    side, a shift that is really no shift, a rival shift just as good, or
+    photos that already line up.
+    """
+
+    dates = sorted(_epoch(parse_dt(a.date)) for a in run)
+    low = bisect_left(epochs, dates[0] - ILV_WINDOW)
+    high = bisect_right(epochs, dates[-1] + ILV_WINDOW)
+    window = [
+        (epochs[i], owners[i]) for i in range(low, high) if owners[i] != device
+    ]
+    if len(window) < ILV_MIN_REFS:
+        return None
+
+    refs = [moment for moment, _ in window]
+    candidates = list(range(-ILV_MAX_SHIFT, ILV_MAX_SHIFT + 1, ILV_STEP))
+    counts = [_matches(dates, refs, shift) for shift in candidates]
+
+    total = len(dates)
+    zero = counts[candidates.index(0)]
+    shift, best, rival = _best_shift(counts, candidates)
+    if (
+        abs(shift) < ILV_MIN_SHIFT
+        or best < total * ILV_MIN_SCORE
+        or zero > total * ILV_MAX_ZERO_SCORE
+        or best - rival < total * ILV_MARGIN
+    ):
+        return None
+
+    tallies: dict[str, int] = {}
+    for value in dates:
+        target = value - shift
+        index = bisect_left(refs, target - ILV_TOLERANCE)
+        if index < len(refs) and refs[index] <= target + ILV_TOLERANCE:
+            owner = window[index][1]
+            tallies[owner] = tallies.get(owner, 0) + 1
+    top = min(tallies, key=lambda owner: (-tallies[owner], owner))
+    seen = sum(1 for _, owner in window if owner == top)
+    return shift, best, zero, names[top], seen
+
+
+def check_interleaved_shifts(assets: list[Asset]) -> list[Finding]:
+    """Method B: a run that only interleaves with the rest once it is moved.
+
+    Each device's runs are judged against the other devices' dated photos --
+    those carrying GPS time or a UTC offset. The shift that makes most of the
+    run land within 15 minutes of such a photo wins, provided it moves the run
+    by at least half an hour, clearly beats every rival shift, and does not
+    merely confirm photos that already agreed.
+    """
+
+    epochs, owners, names = _reference_index(assets)
+    if not epochs:
+        return []
+
+    findings: list[Finding] = []
+    for device, group in devices(assets).items():
+        for run in runs_for(group):
+            if len(run) < ILV_MIN_RUN or _sets_its_own_time(run):
+                continue
+            verdict = _interleaved_run(run, epochs, owners, names, device)
+            if verdict is None:
+                continue
+            shift, matched, as_dated, ref_name, ref_total = verdict
+            confidence = min(
+                ILV_MAX_CONFIDENCE,
+                0.5 + 0.4 * (matched - as_dated) / len(run),
+            )
+            evidence = (
+                f"{matched} of {len(run)} photos from {_camera_name(run[0])} "
+                f"line up with {ref_total} photos from {ref_name} when moved "
+                f"{_fmt_shift(-shift)}; {as_dated} line up as dated"
+            )
+            gid = group_id(device, run[0].asset_id, shift)
+            for asset in run:
+                dt = parse_dt(asset.date)
+                findings.append(
+                    make_finding(
+                        asset,
+                        "date",
+                        "date_shifted",
+                        proposed_date(asset, dt - timedelta(seconds=shift)),
+                        round(confidence, 2),
+                        evidence,
+                        gid,
+                    )
+                )
+    return findings
+
+
+# --------------------------------------------------------------------------
 # method D: embedded dates that all disagree by the same span
 # --------------------------------------------------------------------------
 
@@ -544,8 +764,12 @@ def check_shifts(assets: list[Asset]) -> list[Finding]:
     claimed = {f.asset_id for f in findings}
     rest = [a for a in assets if a.asset_id not in claimed]
     findings.extend(check_sequence_shifts(rest))
-    # Method B never landed; method D goes last so the methods with independent
-    # evidence about a run keep their claim on an asset.
+    # Method B judges what A and C left, and against those same leftovers: a
+    # photo already explained is no evidence about another camera. Method D
+    # goes last so the methods with independent evidence keep their claim.
+    claimed |= {f.asset_id for f in findings}
+    rest = [a for a in assets if a.asset_id not in claimed]
+    findings.extend(check_interleaved_shifts(rest))
     claimed |= {f.asset_id for f in findings}
     rest = [a for a in assets if a.asset_id not in claimed]
     findings.extend(check_embedded_runs(rest))
