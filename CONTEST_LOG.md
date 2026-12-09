@@ -55,3 +55,10 @@ Times are local (PST), 2026-12-08.
   even if it matches several trusted devices; judge uniqueness only against
   shifts >= 2 h from the best; limit shifts to +-14 h (dropped whole-day and
   15–23 h shifts, which made a next-day camera run match a phone run).
+- T4c (sequence blocks): 17:12–17:16 (3.7 min, --thinking low), 1 round.
+  Accepted with a fix. 140 tests pass.
+- Orchestrator fix (~8 lines, detect_dates.py): the block search scanned to
+  the end of the group for every large gap (quadratic on a library where all
+  IMG_ files share one group), and its consecutive-number check read
+  `items[-1]` when i == 0. Now it stops at the first sequence break.
+  60k-asset worst case: 0.36 s.

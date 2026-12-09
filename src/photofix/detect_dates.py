@@ -554,6 +554,90 @@ def _shift_interleave(
     return out
 
 
+def _seq_block_findings(
+    device: str, prefix: str, items: list[tuple[int, Asset]]
+) -> list[Finding]:
+    """Signal C on one (directory, device, sequence prefix) group, already
+    sorted by sequence number: a minority block whose two bounding gaps are
+    large, opposite in sign and cancel out, so the block alone is shifted.
+    """
+    n = len(items)
+    if n < 4:
+        return []
+    gaps = [(items[t + 1][1].date - items[t][1].date).total_seconds()
+            for t in range(n - 1)]
+
+    out: list[Finding] = []
+    i = 0
+    while i < n - 1:
+        if abs(gaps[i]) < 3600:
+            i += 1
+            continue
+        k = None
+        for t in range(i + 1, n - 1):
+            # the numbers from i to t+1 must be consecutive (gaps of 1..5);
+            # stopping at the first break keeps this linear on big libraries
+            if not 0 < items[t + 1][0] - items[t][0] <= 5 or not 0 < items[i + 1][0] - items[i][0] <= 5:
+                break
+            if t < i + 2:
+                continue
+            # opposite sign, at least 1 h each, and the two gaps cancel
+            if gaps[t] * gaps[i] >= 0 or abs(gaps[t]) < 3600:
+                continue
+            if abs(gaps[i] + gaps[t]) > max(600, 0.05 * abs(gaps[i])):
+                continue
+            size = t - i  # items i+1 .. t
+            if size < 2 or size >= n - size:  # the minority is the wrong one
+                continue
+            k = t
+            break
+        if k is None:
+            i += 1
+            continue
+
+        est_s = (gaps[i] - gaps[k]) / 2
+        whole_s = round(est_s / 3600) * 3600
+        if abs(est_s - whole_s) <= 300:
+            est_s = whole_s
+        est = timedelta(seconds=est_s)
+        block = items[i + 1:k + 1]
+        group = f"shift-seq-{device}-{prefix}{items[i + 1][0]}"
+        word = "back" if est_s < 0 else "forward"
+        evidence = (f"{block[0][1].filename}..{block[-1][1].filename} jump "
+                    f"{_offset_text(est)} {word} from {items[i][1].filename} "
+                    f"and forward again at {items[k + 1][1].filename}")
+        out += [_finding(a, "date_shifted", a.date - est, 0.7, evidence, group=group)
+                for _, a in block]
+        i = k + 1
+    return out
+
+
+def _shift_sequence(
+    candidates: list[Asset], all_assets: list[Asset], now: datetime,
+    index: dict | None = None,
+) -> list[Finding]:
+    """Signal C: sequence-number blocks (see `_seq_block_findings`)."""
+    if index is None:
+        index = build_sequence_index(all_assets, now)
+    considered = {a.asset_id for a in candidates
+                  if not a.is_scan and a.date_source != "file" and a.date is not None}
+    if not considered:
+        return []
+
+    groups: dict[tuple[str, str, str], list[tuple[int, Asset]]] = {}
+    for key, entries in index.items():
+        kept = [e for e in entries if e[1].asset_id in considered]
+        if len(kept) > 1:
+            groups[key] = kept
+
+    out: list[Finding] = []
+    for key in sorted(groups):
+        items = groups[key]
+        items.sort(key=lambda pair: pair[0])
+        out += _seq_block_findings(items[0][1].device, key[1], items)
+    return out
+
+
 def find_shifted(
     candidates: list[Asset], all_assets: list[Asset], now: datetime,
     index: dict | None = None,
@@ -571,7 +655,9 @@ def find_shifted(
         found = {f.asset_id for f in out}
         candidates = [a for a in candidates if a.asset_id not in found]
     out += _shift_interleave(candidates, all_assets, now)
-    # _shift_sequence (signal C) goes here.
+    found = {f.asset_id for f in out}
+    remaining = [a for a in candidates if a.asset_id not in found]
+    out += _shift_sequence(remaining, all_assets, now, index)
     return out
 
 

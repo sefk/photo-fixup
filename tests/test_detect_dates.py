@@ -413,3 +413,72 @@ def test_detect_20k_assets_is_fast():
     findings = detect(assets, NOW)
     assert time.monotonic() - start < 10
     assert findings
+
+
+# --------------------------------------------------------------------------
+# date_shifted: signal C, sequence-number blocks
+# --------------------------------------------------------------------------
+
+def _seq_photos(count=20, base=datetime(2015, 5, 3, 10, 0, 0), early=(),
+                exif_delta=timedelta(0), make="Canon", model="Canon PowerShot S95"):
+    """IMG_0001..IMG_00NN of one camera, one minute apart from `base`, except
+    the numbers in `early`, whose clock is 9 h slow."""
+    out = []
+    for i in range(count):
+        n = i + 1
+        d = base + timedelta(minutes=i)
+        if n in early:
+            d = d - timedelta(hours=9)
+        out.append(mk(name=f"IMG_{n:04d}.jpg", date=d, make=make, model=model,
+                      exif_date=d + exif_delta))
+    return out
+
+
+def test_shifted_sequence_block_is_shifted():
+    findings = find_shifted(_seq_photos(early=(11, 12, 13)),
+                            _seq_photos(early=(11, 12, 13)), NOW)
+    assert len(findings) == 3
+    assert {f.group for f in findings} == \
+        {"shift-seq-Canon PowerShot S95-IMG_11"}
+    for i, f in enumerate(findings):
+        assert f.issue == "date_shifted"
+        assert f.confidence == 0.7
+        assert f.proposed["date"] == \
+            (datetime(2015, 5, 3, 10, 10 + i)).isoformat()
+    assert findings[0].evidence == (
+        "IMG_0011.jpg..IMG_0013.jpg jump 9h 00m back from IMG_0010.jpg and "
+        "forward again at IMG_0014.jpg")
+
+
+def test_shifted_sequence_single_jump_is_not_a_block():
+    # the camera simply carried on into the next day: one jump, no way back
+    photos = _seq_photos()
+    for i in range(10, 20):
+        photos[i] = mk(name=f"IMG_{i + 1:04d}.jpg",
+                       date=datetime(2015, 5, 4, 10, 0) + timedelta(minutes=i - 10),
+                       make="Canon", model="Canon PowerShot S95")
+    assert find_shifted(photos, photos, NOW) == []
+
+
+def test_shifted_sequence_assets_get_no_mismatch():
+    # every photo's embedded EXIF date is an hour off the shown date, so all 20
+    # would trip find_mismatch rule 4; the 3 shifted ones must not.
+    findings = detect(_seq_photos(early=(11, 12, 13), exif_delta=timedelta(hours=1)), NOW)
+    shifted = {f.asset_id for f in findings if f.issue == "date_shifted"}
+    assert len(shifted) == 3
+    assert not ({f.asset_id for f in findings if f.issue == "date_mismatch"} & shifted)
+
+
+def test_detect_20k_assets_across_three_devices_is_fast():
+    devices = (("Canon", "Canon PowerShot S95", "IMG_"),
+               ("NIKON", "NIKON D750", "NIK_"),
+               ("Sony", "ILCE-7M3", "SLV_"))
+    assets = []
+    for i in range(20000):
+        make, model, prefix = devices[i % 3]
+        assets.append(mk(name=f"{prefix}{i // 3:07d}.jpg",
+                         date=datetime(2015, 5, 1) + timedelta(minutes=i),
+                         make=make, model=model))
+    start = time.monotonic()
+    findings = detect(assets, NOW)
+    assert time.monotonic() - start < 10
