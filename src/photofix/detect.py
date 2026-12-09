@@ -1,16 +1,19 @@
 """Detectors. Each one turns Assets into Findings.
 
-The individual detectors land in a later brief; ``run_all`` is the entry point
-the CLI calls, so it exists now with an empty result.
+``run_all`` is the entry point the CLI calls; detectors are appended to its
+list as they land, so later briefs only add a line here.
 """
 
 from __future__ import annotations
 
 from .asset import Asset
+from .detect_dates import check_dates
 from .findings import Finding
 
 
 def run_all(assets: list[Asset]) -> list[Finding]:
     """Run every detector over ``assets`` and return the findings."""
 
-    return []
+    findings: list[Finding] = []
+    findings.extend(check_dates(assets))
+    return findings

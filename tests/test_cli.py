@@ -22,7 +22,13 @@ def test_analyze_folder_writes_outputs(tmp_path):
     assert summary["mode"] == "folder"
     assert summary["source"] == os.path.abspath(str(folder))
     assert summary["assets_scanned"] == 2
-    assert summary["findings_total"] == 0
+    # a.jpg has a consistent capture date; b.jpg has none, so its shown date
+    # is the file's modification time - that is one date_missing finding.
+    rows = [json.loads(line)
+            for line in (out / "findings.jsonl").read_text(encoding="utf-8").splitlines()
+            if line]
+    assert summary["findings_total"] == 1
+    assert [(r["asset_id"], r["issue"]) for r in rows] == [("sub/b.jpg", "date_missing")]
 
     assets = [json.loads(line) for line in
               (out / "assets.jsonl").read_text(encoding="utf-8").splitlines() if line]
