@@ -71,6 +71,19 @@ a whole number of hours, round it to that. Proposed `date - est`, confidence
 `"IMG_0011..IMG_0015 jump 9h 00m back from IMG_0010 and forward again at IMG_0016"`.
 Take the first valid k for each i; skip past k afterwards.
 
+## Also fix: sequence-neighbour lookup is O(n) per asset
+
+`_sequence_neighbours` in `detect_dates.py` loops over every asset for each
+candidate, and calls `filenames.sequence_number` (a regex) each time. On a
+100,000-asset library with thousands of candidates that is far too slow.
+Build an index once per `detect()` call: a dict keyed by
+(directory, prefix, device) -> list of (number, asset) sorted by number,
+containing only usable neighbours (date set, `date_source != "file"`,
+not implausible), and use `bisect` in it. Keep `infer_from_sequence`'s
+public signature working (e.g. an optional `index=None` parameter that is
+built on demand when not given). Signal C below should use the same index
+builder.
+
 ## Tests: add to `tests/test_detect_dates.py`
 
 Use the existing `mk` helper. At least:
