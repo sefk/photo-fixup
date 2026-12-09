@@ -44,8 +44,9 @@ def test_analyze_folder(tmp_path):
     }
 
 
-def test_review_not_implemented(tmp_path):
-    assert main(["review", "--out", str(tmp_path / "out")]) == 1
+def test_review_without_findings_exits_2(tmp_path, capsys):
+    assert main(["review", "--out", str(tmp_path / "out")]) == 2
+    assert "findings" in capsys.readouterr().err
 
 
 def test_folder_and_library_mutually_exclusive(tmp_path):

@@ -87,3 +87,9 @@ Times are local (PST), 2026-12-08.
   local time, so rule 4 (EXIF vs shown) would flag ~785 of them. A
   whole-hour difference <= 14 h with no offset is now not a mismatch; test
   updated and a new test added.
+
+### T6 review (briefs/T6-review.md)
+- qwen/qwen4-35b-a3b, 17:33–17:38 (5.1 min, --thinking low), 1 round.
+  Accepted (visual check below). 183 tests pass. 719-line review.py:
+  decisions store, CLI approve/reject/list, 127.0.0.1 web UI with filters,
+  bulk-by-filter, neighbours strip, keyboard, thumbnails via magick/qlmanage.
