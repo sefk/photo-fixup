@@ -292,6 +292,51 @@ def test_sequence_block_too_wide_for_the_window_is_not_reported():
     assert check_shifts(assets) == []
 
 
+def test_sequence_block_a_day_early_by_seconds_still_fits():
+    """The planted-error fixture's case: a day late by five seconds.
+
+    Shifting IMG_1010..1012 forward a day puts IMG_1010 at 12:11:21, five
+    seconds before IMG_1009 -- outside the neighbours' dates but well inside
+    the tolerance that decided the block was out of place in the first place.
+    """
+
+    assets = _numbered(
+        [
+            (1009, datetime(2011, 3, 20, 12, 11, 26)),
+            (1010, datetime(2011, 3, 19, 12, 11, 21)),
+            (1011, datetime(2011, 3, 19, 12, 51, 37)),
+            (1012, datetime(2011, 3, 19, 13, 31, 22)),
+            (1013, datetime(2011, 3, 20, 13, 34, 38)),
+        ]
+    )
+    findings = {f.asset_id: f for f in check_shifts(assets)}
+
+    assert sorted(findings) == [
+        "IMG_1010.JPG",
+        "IMG_1011.JPG",
+        "IMG_1012.JPG",
+    ]
+    assert {f.issue for f in findings.values()} == {"date_shifted"}
+    assert len({f.group for f in findings.values()}) == 1
+    assert findings["IMG_1010.JPG"].proposed == {"date": "2011-03-20T12:11:21"}
+    assert findings["IMG_1012.JPG"].proposed == {"date": "2011-03-20T13:31:22"}
+
+
+def test_sequence_block_further_than_the_tolerance_is_not_reported():
+    # Eleven minutes past IMG_1009 is more than the tolerance allows, so no
+    # whole day fits between the neighbours and nothing is claimed.
+    assets = _numbered(
+        [
+            (1009, datetime(2011, 3, 20, 12, 11, 26)),
+            (1010, datetime(2011, 3, 19, 12, 0, 0)),
+            (1011, datetime(2011, 3, 19, 12, 51, 37)),
+            (1012, datetime(2011, 3, 19, 13, 31, 22)),
+            (1013, datetime(2011, 3, 20, 13, 34, 38)),
+        ]
+    )
+    assert check_shifts(assets) == []
+
+
 def test_monotonic_sequence_is_left_alone():
     assets = _numbered(_hourly(datetime(2011, 7, 4, 10), 1, 20))
     assert check_shifts(assets) == []

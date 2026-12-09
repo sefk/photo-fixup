@@ -183,6 +183,24 @@ def test_missing_with_one_neighbour_twenty_minutes_away_is_0_4():
     assert finding.proposed == {"lat": SF[0], "lon": SF[1]}
 
 
+def test_missing_does_not_copy_the_location_of_an_outlier():
+    # The fixture's case: the photo a minute before this one is planted in
+    # Sydney, so it cannot say where the missing one was -- its SF neighbours
+    # can.
+    sydney = (-33.87, 151.21)
+    findings = check_locations(
+        [located("before", 0), located("odd", 2, sydney), make("gap", 4),
+         located("after", 6)]
+    )
+    assert issues(findings) == {
+        "odd.jpg": "location_outlier",
+        "gap.jpg": "location_missing",
+    }
+    finding = next(f for f in findings if f.asset_id == "gap.jpg")
+    assert finding.proposed == {"lat": SF[0], "lon": SF[1]}
+    assert "-33.87" not in finding.evidence
+
+
 def test_missing_with_no_neighbours_is_not_a_finding():
     assert check_locations([make("old", 0), located("muchlater", 60 * 24)]) == []
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -146,11 +147,24 @@ def events_for(assets: list[Asset]) -> dict[str, str]:
 
 
 class Index:
-    """Eligible assets in time order, and the located ones among them."""
+    """Eligible assets in time order, and the located ones among them.
 
-    def __init__(self, assets: list[Asset]) -> None:
+    ``distrusted`` asset ids stay in the timeline -- they still break events
+    and hold their own place -- but they are never offered as neighbours: a
+    photo that cannot have been where it says it was says nothing about where
+    the photos around it were.
+    """
+
+    def __init__(
+        self, assets: list[Asset], distrusted: Iterable[str] = ()
+    ) -> None:
+        skip = set(distrusted)
         self.all = _points(assets)
-        self.located = [p for p in self.all if is_valid_location(p.asset)]
+        self.located = [
+            p
+            for p in self.all
+            if is_valid_location(p.asset) and p.asset.asset_id not in skip
+        ]
         self.keys = [p.ts for p in self.located]
         self.events = _events(self.all)
 
@@ -467,10 +481,17 @@ def check_outlier(index: Index) -> list[Finding]:
 
 def check_locations(assets: list[Asset]) -> list[Finding]:
     """Location findings, at most one per asset: junk first, then gaps,
-    then impossible travel."""
+    then impossible travel.
 
-    index = Index(assets)
+    Impossible travel is judged against every located neighbour; the other two
+    are judged against those neighbours minus the ones that turned out to be
+    outliers, so a photo parked in the wrong city does not become the answer
+    for the photos either side of it.
+    """
+
+    outliers = check_outlier(Index(assets))
+    index = Index(assets, distrusted={f.asset_id for f in outliers})
     by_asset: dict[str, Finding] = check_invalid(assets, index)
-    for finding in check_missing(index) + check_outlier(index):
+    for finding in check_missing(index) + outliers:
         by_asset.setdefault(finding.asset_id, finding)
     return sorted(by_asset.values(), key=lambda f: (f.id, f.issue))

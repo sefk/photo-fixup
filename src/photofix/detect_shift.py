@@ -367,14 +367,19 @@ def _block_shift(
 ) -> int | None:
     """Smallest offset that moves every date in ``block`` into the window.
 
+    The window is the neighbours' dates widened by ``SEQ_SLACK`` either side,
+    the same tolerance that decided the block was out of place: a shifted
+    photo landing a few seconds outside them is still between them.
+
     The offset is a whole number of hours within +/-14 h (a timezone or a
     day-boundary slip) or a whole number of days within +/-366 d. ``None``
     when no such offset fits.
     """
 
     dates = [comparable_date(a) for a in block]
-    low = int(round((max(dates) - after).total_seconds()))  # shift >= low
-    high = int(round((min(dates) - before).total_seconds()))  # shift <= high
+    slack = timedelta(seconds=SEQ_SLACK)
+    low = int(round((max(dates) - after - slack).total_seconds()))  # shift >= low
+    high = int(round((min(dates) - before + slack).total_seconds()))  # shift <= high
     if low > high:
         return None
 
@@ -391,8 +396,9 @@ def check_sequence_shifts(assets: list[Asset]) -> list[Finding]:
     """Method C: a block numbered between two others but dated outside them.
 
     Only blocks of two or more photos are judged, and only when an offset
-    exists that would put the whole block between its neighbours; without
-    such an offset there is nothing to propose, so nothing is reported.
+    exists that would put the whole block between its neighbours (within
+    ``SEQ_SLACK``); without such an offset there is nothing to propose, so
+    nothing is reported.
 
     Comparisons happen in UTC where the offset is known, and devices that set
     their own clocks (``sets_its_own_clock``) are skipped entirely.
@@ -435,7 +441,11 @@ def _block_finding(
         block_dates[0] < before_date - timedelta(seconds=SEQ_SLACK)
         or block_dates[-1] > after_date + timedelta(seconds=SEQ_SLACK)
     )
-    if not outside or len(block) >= len(before) + len(after):
+    # A block that clearly outnumbers its neighbours -- more than twice as
+    # many photos as they have between them -- is the majority here, and its
+    # dates are the likelier story. A block of comparable size stands or falls
+    # on whether an offset fits at all.
+    if not outside or len(block) > 2 * (len(before) + len(after)):
         return []
 
     shift = _block_shift(block, before_date, after_date)
