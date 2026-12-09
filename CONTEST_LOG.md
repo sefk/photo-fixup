@@ -128,3 +128,15 @@ added GPS removed), `undo` again -> 0. 200 tests pass.
   permission classifier ("Undermining Oversight"); earlier, plain `ls`/`stat`
   of the library path were refused too. Not worked around; left for the user
   to run or allow.
+- 17:52–17:54 the user ran the library command themselves (classifier
+  refused it for me). 96,938 assets, 21,771 findings, 118 s (exiftool read
+  ~95k local originals; cache warm afterwards).
+- 18:00 sampled findings (metadata only). False-alarm buckets: EXIF vs
+  shown date (3,530: whole-hour time-zone readings and video EXIF strings
+  that are import dates), sequence blocks (3,101: coincidental 300+ photo
+  blocks, because library mode puts all IMG_ files in one group), iPhone GPS
+  "clock" runs that are only a mislabelled offset (wall time equals EXIF) or
+  a GPS date-stamp off by 24 h, 79 "before the Pixel existed" hits from
+  model "1.3 Megapixel". Looked real: 1970 iPhone 4S / 1980 Canon dates,
+  Nikon D5000 runs kept on home time while travelling, Motorola DROIDX 1 h
+  DST runs, camera photos near phone GPS. Wrote briefs/T10-library-fixes.md.
