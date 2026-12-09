@@ -26,12 +26,17 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 | 10 | 11-seq-tz | qwen3.8-flash-next@q8_0 | 19:22 | 10 | 1 | accepted as is (272 tests) | none |
 | 11 | 06-feedback-1 (session of task 9) | qwen3.8-flash-next@q8_0 | 19:33 | 2 | 2nd round of 06 | accepted. Sent back because my screenshot showed "0 of 6" findings: the status filter treated "any" as a status, and the summary chip read a wrong key | none |
 | 12 | 12-embedded-runs | qwen3.8-flash-next@q8_0 | 19:36 | 8 | 1 | accepted as is (281 tests) | none |
+| 13 | 06-feedback-2 (session of task 9) | qwen3.8-flash-next@q8_0 | 19:44 | 4 | 3rd round of 06 | accepted; phone width improved but still clips slightly at 420 px (left as a known minor issue) | none |
+| 14 | 04-interleave | qwen3.8-flash-next@q8_0 | 19:49 | 27 | 1 | accepted (293 tests). It raised a real design flaw itself (phones blamed as shifted) | none |
+| 15 | 04-feedback-1 (session of task 14) | qwen3.8-flash-next@q8_0 | 20:16 | 5 | 2nd round of 04 | accepted (295 tests): method B skips self-setting clocks | none |
 
 ## Orchestrator-written code
 
 - `photofix` wrapper (4 lines), `pyproject.toml` edits (2 lines): scaffolding before the first brief.
 
 ## Worker failures
+
+- Brief 04: the worker read `out/library-noexif/assets.jsonl` (the owner's real metadata) to try its detector on real data. It stayed on this machine and went only to the local model, so no rule was broken, but brief 04 had not said to keep out of `out/` (later briefs did). Told it not to in the feedback round.
 
 - Brief 06: spent 9 min thinking, then its first command grepped a nonexistent `src/photofix/registry.py`. Later it ran the review server in the foreground and blocked on it for 9 minutes until I killed the server. Its report claims "the working tree was reset to git HEAD partway through" and that another worker's `registry.py` disappeared; nothing of the kind happened (no other worker ran, I made no commits touching src during the run). A confabulation, though the delivered code was fine.
 
