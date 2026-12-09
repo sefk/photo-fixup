@@ -77,3 +77,13 @@ Times are local (PST), 2026-12-08.
   1.00 / recall 1.00, all proposals within tolerance, no findings on the
   negatives. 160 tests pass. (Caveat: I designed both the rules and the
   fixture, so this measures the code against my intent, not generalisation.)
+
+### T8 library scanner (briefs/T8-library.md)
+- qwen/qwen4-35b-a3b, 17:28–17:32 (3.7 min, --thinking low), 1 round.
+  Accepted with a fix. Worker found the sqlite3 `.backup` argv quirk itself
+  and moved GPS-time parsing into a shared `model.parse_gps_utc`.
+- Orchestrator fix (5 lines detect_dates.py + 12 lines tests): library rows
+  with EXIF but no time-zone offset have Photos' date in UTC and EXIF in
+  local time, so rule 4 (EXIF vs shown) would flag ~785 of them. A
+  whole-hour difference <= 14 h with no offset is now not a mismatch; test
+  updated and a new test added.

@@ -257,13 +257,20 @@ def test_mismatch_gps_before_2000_skipped():
 
 def test_mismatch_exif_vs_shown():
     a = mk(date=datetime(2015, 6, 1, 12, 0, 0), date_source="photos",
-           exif_date=datetime(2015, 6, 1, 9, 0, 0))
+           exif_date=datetime(2015, 6, 1, 9, 0, 0), tz_offset=-25200)
     findings = detect([a], NOW)
     assert len(findings) == 1
     f = findings[0]
     assert f.issue == "date_mismatch"
     assert f.confidence == 0.5
-    assert f.proposed["date"] == "2015-06-01T09:00:00"
+    assert f.proposed["date"] == "2015-06-01T09:00:00-07:00"
+
+
+def test_mismatch_exif_vs_shown_ignores_unknown_offset_whole_hours():
+    # No offset: Photos' date is UTC, EXIF is local; 7 h apart is expected.
+    a = mk(date=datetime(2015, 6, 1, 16, 0, 0), date_source="photos",
+           exif_date=datetime(2015, 6, 1, 9, 0, 0))
+    assert detect([a], NOW) == []
 
 
 def test_implausible_asset_gets_no_mismatch_finding():

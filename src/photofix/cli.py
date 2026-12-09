@@ -16,6 +16,8 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--folder", help="scan a directory tree")
     src.add_argument("--library", help="scan a Photos library")
     p_analyze.add_argument("--db", help="Photos.sqlite snapshot to read")
+    p_analyze.add_argument("--no-exif", action="store_true",
+                           help="skip exiftool enrichment (library mode only)")
     p_analyze.add_argument("--out", required=True)
 
     p_review = sub.add_parser("review", help="inspect findings and record decisions")
@@ -35,7 +37,8 @@ def main(argv=None) -> int:
 
     if args.command == "analyze":
         summary = run_analyze(
-            out_dir=args.out, folder=args.folder, library=args.library, db=args.db
+            out_dir=args.out, folder=args.folder, library=args.library, db=args.db,
+            exif=not args.no_exif,
         )
         return 0
 

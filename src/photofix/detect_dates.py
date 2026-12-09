@@ -744,7 +744,11 @@ def find_mismatch(candidates: list[Asset], all_assets: list[Asset], now: datetim
         if finding is None and a.exif_date is not None and a.date_source != "exif":
             # Rule 4: embedded EXIF date differs from the shown date.
             diff_s = abs((a.exif_date - a.date).total_seconds())
-            if diff_s > 120:
+            # With no known offset the shown date is UTC while EXIF is local
+            # wall time: a whole-hour difference up to 14 h is that, not an error.
+            tz_artifact = (a.tz_offset is None and diff_s <= 14 * 3600
+                           and abs(diff_s - round(diff_s / 3600) * 3600) <= 60)
+            if diff_s > 120 and not tz_artifact:
                 evidence = (f"embedded EXIF date {model.iso(a.exif_date, a.tz_offset)} "
                             f"differs from the shown date "
                             f"{model.iso(a.date, a.tz_offset)}")

@@ -182,6 +182,20 @@ def parse_exif_datetime(s: str | None) -> datetime | None:
     return dt
 
 
+def parse_gps_utc(gps_date, gps_time) -> datetime | None:
+    """Combine GPSDateStamp + GPSTimeStamp into a naive UTC datetime.
+
+    Either part missing, empty, or unparseable -> None.
+    """
+    if not gps_date or not gps_time:
+        return None
+    gps_date = str(gps_date).strip()
+    gps_time = str(gps_time).strip()
+    if not gps_date or not gps_time:
+        return None
+    return parse_exif_datetime(f"{gps_date} {gps_time}")
+
+
 _OFFSET_RE = re.compile(r"^([+-])(\d{2}):?(\d{2})$")
 
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from photofix.exif import read_metadata
 from photofix.filenames import looks_like_scan, looks_like_screenshot
-from photofix.model import Asset, parse_exif_datetime, parse_offset
+from photofix.model import Asset, parse_exif_datetime, parse_gps_utc, parse_offset
 
 MEDIA_EXT = {
     "jpg", "jpeg", "heic", "heif", "png", "tif", "tiff", "gif", "webp",
@@ -91,11 +91,8 @@ def asset_from_meta(root: str | os.PathLike, abs_path: str, meta: dict) -> Asset
     lat = float(lat) if isinstance(lat, (int, float)) else None
     lon = float(lon) if isinstance(lon, (int, float)) else None
 
-    gps_utc = None
-    gps_date = _str_or_none(meta, "GPSDateStamp")
-    gps_time = _str_or_none(meta, "GPSTimeStamp")
-    if gps_date and gps_time:
-        gps_utc = parse_exif_datetime(f"{gps_date} {gps_time}")
+    gps_utc = parse_gps_utc(_str_or_none(meta, "GPSDateStamp"),
+                             _str_or_none(meta, "GPSTimeStamp"))
 
     make = _str_or_none(meta, "Make")
     model = _str_or_none(meta, "Model")
