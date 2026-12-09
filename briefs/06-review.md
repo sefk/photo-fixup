@@ -15,6 +15,10 @@ tool; check thumbnails with `exiftool`/`magick identify` output instead.
 
 ## `src/photofix/decisions.py`
 
+This file already exists (it was started for `apply`). Read it first; keep its
+existing functions working (`apply.py` and `tests/test_apply.py` use them) and
+add whatever below is missing.
+
 - Decisions live in `OUT/decisions.json`: `{"<finding id>": {"decision": "approved"|"rejected", "at": "<ISO time>", "via": "cli"|"web"}}`.
 - `load_decisions(out) -> dict`, `record(out, ids, decision, via) -> int` (returns
   how many were recorded; raises `ValueError` listing any id that is not in
