@@ -1,7 +1,8 @@
 """Tests for the date detectors: date_missing, date_implausible, date_mismatch."""
 from __future__ import annotations
 
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
 
 from photofix import detect_dates
 from photofix.detect_dates import detect, find_shifted, infer_from_sequence, is_implausible_date
@@ -275,3 +276,92 @@ def test_implausible_asset_gets_no_mismatch_finding():
 
 def test_find_shifted_stub():
     assert find_shifted([], [], NOW) == []
+
+
+# --------------------------------------------------------------------------
+# date_shifted: signal A, GPS clock runs
+# --------------------------------------------------------------------------
+
+def _gps_run(count, base=datetime(2015, 5, 3, 12, 0, 0), err=3 * 3600,
+             make="Canon", model="Canon PowerShot S95", prefix="IMG_000"):
+    """`count` photos of one device, a minute apart, whose local clock (offset
+    +02:00) is `err` s ahead of their GPS time."""
+    out = []
+    for i in range(count):
+        d = base + timedelta(minutes=i)
+        out.append(mk(name=f"{prefix}{i}.jpg", date=d, tz_offset=7200,
+                      gps_utc=d - timedelta(seconds=7200 + err),
+                      make=make, model=model))
+    return out
+
+
+def test_shifted_gps_run_of_four():
+    run = _gps_run(4)
+    findings = detect(run, NOW)
+    assert len(findings) == 4
+    assert {f.group for f in findings} == {"shift-gps-Canon PowerShot S95-20150503"}
+    for i, f in enumerate(findings):
+        assert f.issue == "date_shifted"
+        assert f.confidence == 0.85
+        assert f.asset_id == run[i].asset_id
+        # 3 h earlier, the asset's own +02:00 offset kept
+        assert f.proposed["date"] == f"2015-05-03T09:{i:02d}:00+02:00"
+    assert findings[0].evidence == (
+        "4 photos from Canon PowerShot S95 have clocks 3h 00m ahead of their GPS time")
+
+
+def test_shifted_gps_run_of_two_is_left_for_mismatch():
+    findings = detect(_gps_run(2), NOW)
+    assert len(findings) == 2
+    assert all(f.issue == "date_mismatch" for f in findings)
+    assert all(f.group is None for f in findings)
+
+
+def test_shifted_gps_runs_split_by_clock_change():
+    # 3 photos 3 h ahead, then 3 more 9 h ahead: two runs, two groups.
+    late = datetime(2015, 5, 4, 12, 0, 0)
+    findings = detect(_gps_run(3) + _gps_run(3, base=late, err=9 * 3600), NOW)
+    assert len(findings) == 6
+    assert {f.group for f in findings} == {
+        "shift-gps-Canon PowerShot S95-20150503",
+        "shift-gps-Canon PowerShot S95-20150504",
+    }
+
+
+def test_shifted_gps_other_devices_are_separate_runs():
+    nikon = _gps_run(3, make="NIKON", model="NIKON D750", prefix="NIK_0")
+    findings = detect(_gps_run(2) + nikon, NOW)
+    # only the NIKON run is long enough; the two Canon photos fall back to
+    # find_mismatch rule 3
+    assert {f.issue for f in findings} == {"date_shifted", "date_mismatch"}
+    assert {f.group for f in findings if f.issue == "date_shifted"} == \
+        {"shift-gps-NIKON D750-20150503"}
+
+
+def test_shifted_gps_small_errors_are_ignored():
+    # 90 s ahead of GPS is within tolerance: no run, nothing flagged.
+    assert detect(_gps_run(4, err=90), NOW) == []
+
+
+def test_shifted_accepts_a_prebuilt_sequence_index():
+    assets = _gps_run(3)
+    index = detect_dates.build_sequence_index(assets, NOW)
+    assert find_shifted(assets, assets, NOW, index) != []
+    assert index == detect_dates.build_sequence_index(assets, NOW)
+    assert infer_from_sequence(assets[1], assets, index) == infer_from_sequence(assets[1], assets)
+
+
+def test_detect_20k_assets_is_fast():
+    assets = []
+    for i in range(20000):
+        dated = i % 2 == 0
+        assets.append(mk(
+            name=f"IMG_{i:07d}.jpg",
+            date=datetime(2015, 5, 1) + timedelta(minutes=i) if dated else None,
+            date_source="exif" if dated else "file",
+            make="Canon", model="Canon PowerShot S95",
+        ))
+    start = time.monotonic()
+    findings = detect(assets, NOW)
+    assert time.monotonic() - start < 10
+    assert findings

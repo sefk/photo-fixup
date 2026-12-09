@@ -6,7 +6,9 @@ fires for it wins.
 """
 from __future__ import annotations
 
+import bisect
 import os
+import statistics
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
@@ -63,12 +65,14 @@ _DEFAULT_DAYS = (date(1970, 1, 1), date(1980, 1, 1), date(2000, 1, 1), date(2001
 
 def detect(assets: list[Asset], now: datetime | None = None) -> list[Finding]:
     now = now or datetime.now()
+    index = build_sequence_index(assets, now)
     out: list[Finding] = []
     flagged: set[str] = set()
-    for fn in (find_implausible, find_missing, find_shifted, find_mismatch):
-        new = fn([a for a in assets if a.asset_id not in flagged], assets, now)
+    for fn in (find_implausible, find_missing, find_shifted):
+        new = fn([a for a in assets if a.asset_id not in flagged], assets, now, index)
         out += new
         flagged |= {f.asset_id for f in new}
+    out += find_mismatch([a for a in assets if a.asset_id not in flagged], assets, now)
     return out
 
 
@@ -137,8 +141,34 @@ def is_implausible_date(asset: Asset, now: datetime | None = None) -> str | None
 # sequence-number inference
 # --------------------------------------------------------------------------
 
+def build_sequence_index(
+    all_assets: list[Asset], now: datetime | None = None
+) -> dict[tuple[str, str, str], list[tuple[int, Asset]]]:
+    """(directory, sequence prefix, device) -> [(sequence number, asset)],
+    sorted by number, for the assets that can serve as a sequence neighbour:
+    a real date (date_source != "file") and not implausible.
+
+    Built once per detect() call; lookups are then a bisect.
+    """
+    index: dict[tuple[str, str, str], list[tuple[int, Asset]]] = {}
+    for a in all_assets:
+        if a.date_source == "file" or a.date is None:
+            continue
+        if is_implausible_date(a, now) is not None:
+            continue
+        seq = filenames.sequence_number(a.filename)
+        if seq is None:
+            continue
+        key = (os.path.dirname(a.asset_id), seq[0], a.device)
+        index.setdefault(key, []).append((seq[1], a))
+    for entries in index.values():
+        entries.sort(key=lambda pair: pair[0])
+    return index
+
+
 def _sequence_neighbours(
-    asset: Asset, all_assets: list[Asset]
+    asset: Asset, all_assets: list[Asset] | None = None,
+    index: dict | None = None,
 ) -> tuple[tuple[int, Asset] | None, tuple[int, Asset] | None] | None:
     """(nearest lower, nearest higher) sequence neighbour, or None.
 
@@ -149,36 +179,25 @@ def _sequence_neighbours(
     if seq is None:
         return None
     prefix, num = seq
-    dirname = os.path.dirname(asset.asset_id)
-
-    lo: tuple[int, Asset] | None = None
-    hi: tuple[int, Asset] | None = None
-    for a in all_assets:
-        if a.asset_id == asset.asset_id:
-            continue
-        if os.path.dirname(a.asset_id) != dirname:
-            continue
-        s = filenames.sequence_number(a.filename)
-        if s is None or s[0] != prefix:
-            continue
-        if a.device != asset.device:
-            continue
-        if a.date_source == "file" or a.date is None:
-            continue
-        if is_implausible_date(a) is not None:
-            continue
-        if s[1] < num and (lo is None or s[1] > lo[0]):
-            lo = (s[1], a)
-        elif s[1] > num and (hi is None or s[1] < hi[0]):
-            hi = (s[1], a)
+    if index is None:
+        index = build_sequence_index(all_assets or [])
+    entries = index.get((os.path.dirname(asset.asset_id), prefix, asset.device))
+    if not entries:
+        return None
+    # entries is sorted by sequence number, so one bisect finds both neighbours
+    at = bisect.bisect_right(entries, num, key=lambda pair: pair[0])
+    lo = entries[at - 1] if at > 0 else None
+    hi = entries[at] if at < len(entries) else None
     return lo, hi
 
 
-def infer_from_sequence(asset: Asset, all_assets: list[Asset]) -> datetime | None:
+def infer_from_sequence(
+    asset: Asset, all_assets: list[Asset] | None = None, index: dict | None = None
+) -> datetime | None:
     """Linear interpolation by sequence number between the two nearest
     sequence neighbours, when both exist within 20 of the asset's number and
     their dates are less than a day apart."""
-    found = _sequence_neighbours(asset, all_assets)
+    found = _sequence_neighbours(asset, all_assets, index)
     if found is None:
         return None
     lo, hi = found
@@ -230,7 +249,10 @@ def _finding(
 _HIGH_CONFIDENCE_REASONS = ("in the future", "a camera/firmware default date", "a clock-reset default")
 
 
-def find_implausible(candidates: list[Asset], all_assets: list[Asset], now: datetime) -> list[Finding]:
+def find_implausible(
+    candidates: list[Asset], all_assets: list[Asset], now: datetime,
+    index: dict | None = None,
+) -> list[Finding]:
     out = []
     for a in candidates:
         if a.is_scan:
@@ -248,7 +270,7 @@ def find_implausible(candidates: list[Asset], all_assets: list[Asset], now: date
             if is_implausible_date(replace(a, date=fn_dt), now) is None:
                 proposed = fn_dt
         if proposed is None:
-            proposed = infer_from_sequence(a, all_assets)
+            proposed = infer_from_sequence(a, all_assets, index)
 
         confidence = 0.9 if reason in _HIGH_CONFIDENCE_REASONS else 0.85
         evidence = f"date {model.iso(a.date, a.tz_offset)} is {reason}"
@@ -263,7 +285,10 @@ def find_implausible(candidates: list[Asset], all_assets: list[Asset], now: date
 # date_missing
 # --------------------------------------------------------------------------
 
-def find_missing(candidates: list[Asset], all_assets: list[Asset], now: datetime) -> list[Finding]:
+def find_missing(
+    candidates: list[Asset], all_assets: list[Asset], now: datetime,
+    index: dict | None = None,
+) -> list[Finding]:
     out = []
     for a in candidates:
         if a.is_scan or a.date_source != "file":
@@ -284,7 +309,7 @@ def find_missing(candidates: list[Asset], all_assets: list[Asset], now: datetime
                 evidence = (f"file name {a.filename} says only a date, "
                             f"{fn_dt.date().isoformat()}; no capture date in metadata")
         else:
-            found = _sequence_neighbours(a, all_assets)
+            found = _sequence_neighbours(a, all_assets, index)
             lo = hi = None
             if found is not None:
                 lo, hi = found
@@ -306,6 +331,109 @@ def find_missing(candidates: list[Asset], all_assets: list[Asset], now: datetime
             evidence = f"no capture date in metadata; shown date {shown} is the file modification time"
             confidence = 0.6
         out.append(_finding(a, "date_missing", proposed, confidence, evidence))
+    return out
+
+
+# --------------------------------------------------------------------------
+# date_shifted
+# --------------------------------------------------------------------------
+
+def _gps_clock_error(a: Asset) -> timedelta | None:
+    """How far asset's own clock is from its GPS time, or None when unknowable.
+
+    The same judgement `find_mismatch` rule 3 makes:
+      * offset known: (date - offset) - gps_utc;
+      * offset unknown, longitude known: the part of (date - gps_utc) that is
+        not the longitude's UTC offset (zero when the two agree);
+      * both unknown: (date - gps_utc) snapped to the nearest 15-minute
+        multiple, i.e. the sub-quarter-hour part of the difference, when the
+        difference is under 14 h.
+    """
+    if a.gps_utc is None or a.gps_utc.year < 2000 or a.date is None:
+        return None
+    delta_s = (a.date - a.gps_utc).total_seconds()
+    if a.tz_offset is not None:
+        return timedelta(seconds=delta_s - a.tz_offset)
+    consistent = (abs(delta_s - round(delta_s / 900) * 900) <= 120
+                  and abs(delta_s) <= 14 * 3600
+                  and (a.lon is None or abs(delta_s / 3600 - a.lon / 15) <= 2))
+    if consistent:
+        return timedelta(0)
+    if a.lon is not None:
+        return timedelta(seconds=delta_s - round(a.lon / 15) * 3600)
+    if abs(delta_s) > 14 * 3600:
+        return None
+    return timedelta(seconds=delta_s - round(delta_s / 900) * 900)
+
+
+def _offset_text(delta: timedelta) -> str:
+    """A timedelta as 'Xh YYm' (absolute value)."""
+    total = abs(round(delta.total_seconds() / 60))
+    return f"{total // 60}h {total % 60:02d}m"
+
+
+def _gps_run_findings(device: str, run: list[tuple[datetime, Asset]]) -> list[Finding]:
+    """One date_shifted finding per asset of a run of 3 or more, or []."""
+    if len(run) < 3:
+        return []
+    errs = sorted(_gps_clock_error(a).total_seconds() for _, a in run)
+    median_err = timedelta(seconds=statistics.median(errs))
+    first_dt = run[0][0]
+    group = f"shift-gps-{device}-{first_dt:%Y%m%d}"
+    evidence = (f"{len(run)} photos from {device} have clocks "
+                f"{_offset_text(median_err)} "
+                f"{'ahead' if median_err > timedelta(0) else 'behind'} of their GPS time")
+    return [_finding(a, "date_shifted", a.date - median_err, 0.85, evidence, group=group)
+            for _, a in run]
+
+
+def _shift_gps_runs(
+    candidates: list[Asset], all_assets: list[Asset], now: datetime
+) -> list[Finding]:
+    """Signal A: runs of 3+ photos of one device whose clocks disagree with
+    their GPS time by the same amount. Shorter runs are left to find_mismatch.
+    """
+    by_device: dict[str, list[tuple[datetime, Asset, float]]] = {}
+    for a in candidates:
+        if a.is_scan or a.date_source == "file" or a.date is None:
+            continue
+        err = _gps_clock_error(a)
+        if err is None or abs(err.total_seconds()) <= 600:
+            continue
+        by_device.setdefault(a.device, []).append((a.date, a, err.total_seconds()))
+
+    out: list[Finding] = []
+    for device in sorted(by_device):
+        items = sorted(by_device[device], key=lambda item: item[0])
+        run: list[tuple[datetime, Asset]] = []
+        errs: list[float] = []
+        for dt, a, err_s in items:
+            if run and abs(err_s - statistics.median(errs)) > 120:
+                out += _gps_run_findings(device, run)
+                run, errs = [], []
+            run.append((dt, a))
+            bisect.insort(errs, err_s)
+        out += _gps_run_findings(device, run)
+    return out
+
+
+def find_shifted(
+    candidates: list[Asset], all_assets: list[Asset], now: datetime,
+    index: dict | None = None,
+) -> list[Finding]:
+    """Runs of photos from one device with a clock off by a constant.
+
+    Three independent signals, in order: A (GPS clock runs), B (interleaving
+    with a device whose clock is trusted) and C (sequence-number blocks).
+    An asset found by one is not considered by the next.
+    """
+    if index is None:
+        index = build_sequence_index(all_assets, now)
+    out = _shift_gps_runs(candidates, all_assets, now)
+    if out:
+        found = {f.asset_id for f in out}
+        candidates = [a for a in candidates if a.asset_id not in found]
+    # _shift_interleave (signal B) and _shift_sequence (signal C) go here.
     return out
 
 

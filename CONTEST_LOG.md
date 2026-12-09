@@ -44,3 +44,6 @@ Times are local (PST), 2026-12-08.
   on the machine (other teams share LM Studio). Split T4 into three briefs
   (T4a GPS runs + sequence index, T4b interleave, T4c sequence blocks) and
   ran with `--thinking low`.
+- T4a (GPS runs + sequence index): 16:52–17:04 (11.6 min, --thinking low),
+  1 round. Accepted as is. 133 tests pass; worker measured the index speedup
+  (20k assets: 394 s -> 0.11 s).
