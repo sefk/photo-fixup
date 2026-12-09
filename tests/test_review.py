@@ -64,9 +64,10 @@ def out(tmp_path):
     write_jsonl(root / "assets.jsonl", assets)
     write_jsonl(root / "findings.jsonl", findings)
     with open(root / "summary.json", "w", encoding="utf-8") as handle:
-        json.dump({"mode": "folder", "source": str(tmp_path), "assets": len(assets),
-                   "scanned_seconds": 0.5, "by_issue": {"rotate": 1, "missing_date": 1,
-                                                        "sequence_shift": 2}}, handle)
+        json.dump({"mode": "folder", "source": str(tmp_path),
+                   "assets_scanned": len(assets), "findings_total": len(findings),
+                   "scan_seconds": 0.5, "by_issue": {"rotate": 1, "missing_date": 1,
+                                                     "sequence_shift": 2}}, handle)
     return str(root)
 
 
@@ -243,6 +244,24 @@ def test_api_decide_records_web_decision(client, out):
 
     status, _body = client("POST", "/api/decide", {"ids": ["nope"], "decision": "approved"})
     assert status == 400
+
+
+def test_default_view_shows_everything():
+    """Regression: with all filters at their default nothing may be hidden.
+
+    There is no browser here, so the filter logic is guarded textually: the
+    status test must be behind `f.status &&`, and the old always-false form
+    (comparing a decision against "") must be gone.
+    """
+
+    from photofix import review_server
+
+    page_html = review_server.page_html()
+    assert 'f.status === "undecided" ? finding.decision !== null' not in page_html
+    assert "if (f.status && statusOf(finding) !== f.status) return false;" in page_html
+    assert "suspicious_categories" not in page_html
+    # the summary chip must read the key summary.json actually writes
+    assert "assets_scanned" in page_html and "summary.assets ??" not in page_html
 
 
 def test_page_is_self_contained(client):

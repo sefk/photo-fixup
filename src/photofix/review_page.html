@@ -178,16 +178,8 @@ function filterLabel(f) {
 
 function matches(finding, f) {
   if (f.issue && finding.issue !== f.issue) return false;
-  if (f.category) {
-    const cats = new Set();
-    if (finding.category) cats.add(String(finding.category));
-    const suspicious = (finding.evidence || {}).suspicious_categories;
-    if (Array.isArray(suspicious)) suspicious.forEach((c) => cats.add(String(c)));
-    if (!cats.has(f.category)) return false;
-  }
-  if (f.status === "undecided" ? finding.decision !== null : finding.decision !== f.status) {
-    return false;
-  }
+  if (f.category && String(finding.category || "") !== f.category) return false;
+  if (f.status && statusOf(finding) !== f.status) return false;
   if (f.min !== null && !Number.isNaN(f.min)) {
     const confidence = confOf(finding);
     if (confidence === null || confidence < f.min - 1e-9) return false;
@@ -228,8 +220,9 @@ function renderCounts() {
     chips.push(`<span class="chip"><b>${state}</b> ${n}</span>`);
   });
   if (summary.mode) {
-    const seconds = Number(summary.scanned_seconds);
-    chips.push(`<span class="chip">${esc(summary.mode)} · ${esc(summary.assets ?? "?")} assets` +
+    const seconds = Number(summary.scan_seconds);
+    chips.push(`<span class="chip">${esc(summary.mode)} · ` +
+      `${esc(summary.assets_scanned ?? "?")} assets scanned` +
       (Number.isFinite(seconds) ? ` in ${seconds.toFixed(1)}s` : "") + `</span>`);
   }
   els.counts.innerHTML = chips.join("");
@@ -462,13 +455,7 @@ function fillFilterOptions() {
   const uniq = (key) => Array.from(new Set(all.map((x) => x[key])
     .filter((v) => v !== null && v !== undefined && v !== ""))).sort();
   options(els.issue, uniq("issue"));
-  const cats = new Set();
-  all.forEach((f) => {
-    if (f.category) cats.add(String(f.category));
-    const suspicious = (f.evidence || {}).suspicious_categories;
-    if (Array.isArray(suspicious)) suspicious.forEach((c) => cats.add(String(c)));
-  });
-  options(els.category, Array.from(cats).sort());
+  options(els.category, uniq("category"));
 }
 
 load(false);
