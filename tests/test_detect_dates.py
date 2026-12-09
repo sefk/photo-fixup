@@ -15,12 +15,12 @@ NOW_LATER = datetime(2022, 6, 1, 12, 0, 0)
 def mk(name="IMG_0001.jpg", asset_id=None, date=None, tz_offset=None,
        date_source="exif", exif_date=None, gps_utc=None, lat=None, lon=None,
        make=None, model=None, is_scan=False, is_screenshot=False,
-       file_mtime=None) -> Asset:
+       file_mtime=None, kind="photo") -> Asset:
     asset_id = asset_id if asset_id is not None else name
     return Asset(
         asset_id=asset_id,
         path=f"/fake/{asset_id}",
-        kind="photo",
+        kind=kind,
         filename=name,
         date=date,
         tz_offset=tz_offset,
@@ -255,15 +255,31 @@ def test_mismatch_gps_before_2000_skipped():
     assert detect([a], NOW) == []
 
 
-def test_mismatch_exif_vs_shown():
+def test_mismatch_exif_vs_shown_whole_hours_known_offset():
+    # A 3 h difference is a whole number of hours: a time-zone interpretation,
+    # not a wrong date, even with a known offset (T10 rule 4).
     a = mk(date=datetime(2015, 6, 1, 12, 0, 0), date_source="photos",
            exif_date=datetime(2015, 6, 1, 9, 0, 0), tz_offset=-25200)
+    assert detect([a], NOW) == []
+
+
+def test_mismatch_exif_rule4_video_is_skipped():
+    # Videos' EXIF-timestamp string is often the import date: never a finding.
+    a = mk(date=datetime(2015, 6, 1, 12, 0, 0), date_source="photos",
+           exif_date=datetime(2015, 6, 1, 12, 7, 0), tz_offset=-25200,
+           kind="video")
+    assert detect([a], NOW) == []
+
+
+def test_mismatch_exif_rule4_two_days_seven_minutes_is_a_finding():
+    a = mk(date=datetime(2015, 6, 1, 12, 0, 0), date_source="photos",
+           exif_date=datetime(2015, 5, 30, 12, 7, 0), tz_offset=-25200)
     findings = detect([a], NOW)
     assert len(findings) == 1
     f = findings[0]
     assert f.issue == "date_mismatch"
     assert f.confidence == 0.5
-    assert f.proposed["date"] == "2015-06-01T09:00:00-07:00"
+    assert f.proposed["date"] == "2015-05-30T12:07:00-07:00"
 
 
 def test_mismatch_exif_vs_shown_ignores_unknown_offset_whole_hours():
@@ -283,6 +299,47 @@ def test_implausible_asset_gets_no_mismatch_finding():
 
 def test_find_shifted_stub():
     assert find_shifted([], [], NOW) == []
+
+
+def _library_run(count=5, base=datetime(2015, 5, 3, 12, 0, 0), date_source="photos"):
+    """`count` photos whose shown date equals their EXIF date, offset -25200,
+    and whose UTC time is 3 h after their GPS time."""
+    out = []
+    for i in range(count):
+        d = base + timedelta(minutes=i)
+        out.append(mk(name=f"IMG_0{i}.jpg", date=d, tz_offset=-25200,
+                      date_source=date_source, exif_date=d,
+                      # utc = d + 7 h, so GPS is 3 h before the shown UTC
+                      gps_utc=d + timedelta(hours=4),
+                      make="Canon", model="Canon PowerShot S95"))
+    return out
+
+
+def test_gps_library_photos_whole_hour_tz_error_no_finding():
+    # date_source "photos", exif_date == date, offset -25200, GPS 3 h off a
+    # whole hour: only Photos' offset label is wrong, the wall time is not.
+    assert detect(_library_run(5), NOW) == []
+
+
+def test_gps_folder_photos_same_numbers_still_date_shifted():
+    findings = detect(_library_run(5, date_source="exif"), NOW)
+    assert len(findings) == 5
+    assert {f.issue for f in findings} == {"date_shifted"}
+
+
+def test_gps_err_exactly_24h_is_the_gps_date_stamp_bug():
+    # err = 24 h exactly: a non-zero whole number of days, not a wrong date.
+    d = datetime(2015, 5, 3, 12, 0, 0)
+    a = mk(date=d, tz_offset=-25200, date_source="photos", exif_date=d,
+           gps_utc=d - timedelta(hours=17),  # utc = d + 7 h, err = 24 h
+           make="Canon", model="Canon PowerShot S95")
+    assert detect([a], NOW) == []
+
+
+def test_model_ship_year_matches_only_on_word_boundaries():
+    assert detect_dates._model_ship_year(mk(model="1.3 Megapixel")) is None
+    assert detect_dates._model_ship_year(mk(model="Pixel 3")) == 2018
+    assert detect_dates._model_ship_year(mk(model="iPhone 4S")) == 2011
 
 
 # --------------------------------------------------------------------------
@@ -400,6 +457,15 @@ def test_shifted_unshifted_photos_are_not_flagged():
                   + _iphones(), NOW) == []
 
 
+def test_shifted_unknown_device_interleaving_is_not_flagged():
+    # the same case as the positive one above, but the camera has no
+    # make/model: "unknown" lumps different cameras together
+    canon = [mk(name=f"IMG_000{i}.jpg",
+                date=datetime(2015, 6, 1, 1, 5, 0) + timedelta(seconds=i * 600),
+                make=None, model=None) for i in range(9)]
+    assert detect(canon + _iphones(), NOW) == []
+
+
 def test_shifted_isolated_day_is_not_flagged():
     # 8 Canon photos on a day with no trusted photos at all
     other_day = _interleave(first=datetime(2015, 6, 2, 1, 5, 0))
@@ -455,6 +521,35 @@ def test_shifted_sequence_block_is_shifted():
     assert findings[0].evidence == (
         "IMG_0011.jpg..IMG_0013.jpg jump 9h 00m back from IMG_0010.jpg and "
         "forward again at IMG_0014.jpg")
+
+
+def test_shifted_sequence_block_of_60_photos_is_not_a_block():
+    # 60 consecutive shifted photos out of 130: too big for a clock shift.
+    photos = _seq_photos(count=130, early=set(range(11, 71)))
+    assert find_shifted(photos, photos, NOW) == []
+
+
+def test_shifted_sequence_block_with_outer_neighbours_3_days_apart():
+    # 0005..0008 look like a shifted block (the bounding gaps cancel), but the
+    # photos just outside it are 3 days apart, so it is not one.
+    base = datetime(2015, 5, 3, 10, 0, 0)
+    span = timedelta(days=3)
+    dates = [
+        base,                                          # 0001
+        base + timedelta(minutes=1),                     # 0002
+        base + timedelta(minutes=2),                     # 0003
+        base + timedelta(minutes=3),                     # 0004
+        base - timedelta(hours=9),                       # 0005 back 9 h
+        base - timedelta(hours=9) + span,                # 0006
+        base - timedelta(hours=9) + span + timedelta(minutes=1),  # 0007
+        base - timedelta(hours=9) + span + timedelta(minutes=2),  # 0008
+        base + span + timedelta(minutes=2),              # 0009 back up 9 h
+        base + span + timedelta(minutes=3),              # 0010
+    ]
+    photos = [mk(name=f"IMG_{n:04d}.jpg", date=d, make="Canon",
+                 model="Canon PowerShot S95")
+              for n, d in enumerate(dates, start=1)]
+    assert find_shifted(photos, photos, NOW) == []
 
 
 def test_shifted_sequence_single_jump_is_not_a_block():

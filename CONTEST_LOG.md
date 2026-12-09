@@ -140,3 +140,8 @@ added GPS removed), `undo` again -> 0. 200 tests pass.
   model "1.3 Megapixel". Looked real: 1970 iPhone 4S / 1980 Canon dates,
   Nikon D5000 runs kept on home time while travelling, Motorola DROIDX 1 h
   DST runs, camera photos near phone GPS. Wrote briefs/T10-library-fixes.md.
+
+### T10 library false-alarm fixes (briefs/T10-library-fixes.md)
+- qwen/qwen4-35b-a3b, 18:02–18:11 (8.7 min, --thinking low), 1 round.
+  Accepted as is. 209 tests pass; demo fixture still 1.0/1.0. The worker
+  rightly replaced one old test that the new rule 4 contradicts.

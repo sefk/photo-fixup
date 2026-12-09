@@ -83,9 +83,10 @@ def detect(assets: list[Asset], now: datetime | None = None) -> list[Finding]:
 def _model_ship_year(asset: Asset) -> int | None:
     """First year asset.model's model existed, or None when not recognised.
 
-    Longest key first; a key only matches when the model equals it or the
-    next character after it is a space (so "iPhone 4" does not match
-    "iPhone 4S" and "iPhone X" does not match "iPhone XS").
+    Longest key first; a key only matches at the start of the model or after
+    a space, and when the next character after it is a space or the end (so
+    "iPhone 4" does not match "iPhone 4S", "iPhone X" does not match
+    "iPhone XS", and "Pixel" does not match inside "1.3 Megapixel").
     """
     if not asset.model:
         return None
@@ -95,7 +96,8 @@ def _model_ship_year(asset: Asset) -> int | None:
         start = low.find(klow)
         while start != -1:
             end = start + len(klow)
-            if end == len(low) or low[end] == " ":
+            if ((start == 0 or low[start - 1] == " ")
+                    and (end == len(low) or low[end] == " ")):
                 return MODEL_YEAR[key]
             start = low.find(klow, start + 1)
     return None
@@ -361,6 +363,29 @@ def _gps_clock_error(a: Asset) -> timedelta | None:
     return timedelta(seconds=delta_s - round(delta_s / 900) * 900)
 
 
+def _tz_label_only(a: Asset, err: timedelta | None) -> bool:
+    """True when `a` is a library (Photos) asset whose shown date only carries
+    a wrong time-zone label, so the shown wall time is not wrong.
+
+    True when date_source == "photos", the embedded EXIF date is set and
+    within 120 s of the shown date, and the GPS clock error is a whole
+    number of hours (within 2 min) up to 14 h -- a time-zone interpretation --
+    or a non-zero whole number of days (within 2 min): the GPS date-stamp bug.
+    """
+    if err is None or a.date_source != "photos" or a.exif_date is None or a.date is None:
+        return False
+    if abs((a.exif_date - a.date).total_seconds()) > 120:
+        return False
+    err_s = err.total_seconds()
+    hours = round(err_s / 3600)
+    if abs(hours) <= 14 and abs(err_s - hours * 3600) <= 120:
+        return True
+    days = round(err_s / 86400)
+    if days != 0 and abs(err_s - days * 86400) <= 120:
+        return True
+    return False
+
+
 def _offset_text(delta: timedelta) -> str:
     """A timedelta as 'Xh YYm' (absolute value)."""
     total = abs(round(delta.total_seconds() / 60))
@@ -394,6 +419,8 @@ def _shift_gps_runs(
             continue
         err = _gps_clock_error(a)
         if err is None or abs(err.total_seconds()) <= 600:
+            continue
+        if _tz_label_only(a, err):
             continue
         by_device.setdefault(a.device, []).append((a.date, a, err.total_seconds()))
 
@@ -545,6 +572,8 @@ def _shift_interleave(
         others = [(d, times) for d, times in trusted.items() if d != device]
         if not others:
             continue
+        if device == "unknown":
+            continue  # no make/model lumps different cameras together
         for run in _date_runs(assets):
             if len(run) < 5 or any(_is_trusted(a) for _, a in run):
                 continue
@@ -558,8 +587,9 @@ def _seq_block_findings(
     device: str, prefix: str, items: list[tuple[int, Asset]]
 ) -> list[Finding]:
     """Signal C on one (directory, device, sequence prefix) group, already
-    sorted by sequence number: a minority block whose two bounding gaps are
-    large, opposite in sign and cancel out, so the block alone is shifted.
+    sorted by sequence number: a small minority block (at most 50 assets) whose
+    two bounding gaps are large, opposite in sign and cancel out, and whose
+    outer neighbours are continuous, so the block alone is shifted.
     """
     n = len(items)
     if n < 4:
@@ -599,13 +629,23 @@ def _seq_block_findings(
         whole_s = round(est_s / 3600) * 3600
         if abs(est_s - whole_s) <= 300:
             est_s = whole_s
+        # coincidence guards: at most 50 assets in the block, and the photos
+        # just outside it are continuous (0 <= outer gap <= min(24 h, |est|/2))
+        if k - i > 50:
+            i += 1
+            continue
+        outer_s = (items[k + 1][1].date - items[i][1].date).total_seconds()
+        if not 0 <= outer_s <= min(24 * 3600, abs(est_s) / 2):
+            i += 1
+            continue
         est = timedelta(seconds=est_s)
         block = items[i + 1:k + 1]
         group = f"shift-seq-{device}-{prefix}{items[i + 1][0]}"
         word = "back" if est_s < 0 else "forward"
+        second = "forward again" if word == "back" else "back again"
         evidence = (f"{block[0][1].filename}..{block[-1][1].filename} jump "
                     f"{_offset_text(est)} {word} from {items[i][1].filename} "
-                    f"and forward again at {items[k + 1][1].filename}")
+                    f"and {second} at {items[k + 1][1].filename}")
         out += [_finding(a, "date_shifted", a.date - est, 0.7, evidence, group=group)
                 for _, a in block]
         i = k + 1
@@ -620,7 +660,8 @@ def _shift_sequence(
     if index is None:
         index = build_sequence_index(all_assets, now)
     considered = {a.asset_id for a in candidates
-                  if not a.is_scan and a.date_source != "file" and a.date is not None}
+                  if not a.is_scan and a.date_source != "file" and a.date is not None
+                  and a.device != "unknown"}
     if not considered:
         return []
 
@@ -672,6 +713,8 @@ def _gps_mismatch(a: Asset) -> Finding | None:
     if a.date_source not in ("exif", "quicktime", "photos"):
         return None
     if a.date is None:
+        return None
+    if _tz_label_only(a, _gps_clock_error(a)):
         return None
 
     if a.tz_offset is not None:
@@ -743,16 +786,20 @@ def find_mismatch(candidates: list[Asset], all_assets: list[Asset], now: datetim
 
         if finding is None and a.exif_date is not None and a.date_source != "exif":
             # Rule 4: embedded EXIF date differs from the shown date.
-            diff_s = abs((a.exif_date - a.date).total_seconds())
-            # With no known offset the shown date is UTC while EXIF is local
-            # wall time: a whole-hour difference up to 14 h is that, not an error.
-            tz_artifact = (a.tz_offset is None and diff_s <= 14 * 3600
-                           and abs(diff_s - round(diff_s / 3600) * 3600) <= 60)
-            if diff_s > 120 and not tz_artifact:
-                evidence = (f"embedded EXIF date {model.iso(a.exif_date, a.tz_offset)} "
-                            f"differs from the shown date "
-                            f"{model.iso(a.date, a.tz_offset)}")
-                finding = _finding(a, "date_mismatch", a.exif_date, 0.5, evidence)
+            # Videos are skipped: their EXIF-timestamp string is often the
+            # import date, not the capture date.
+            if a.kind != "video":
+                diff_s = abs((a.exif_date - a.date).total_seconds())
+                # A difference within 60 s of a whole number of hours up to
+                # 14 h is a time-zone interpretation, not a wrong date,
+                # whether or not the offset is known.
+                hours = round(diff_s / 3600)
+                tz_artifact = abs(hours) <= 14 and abs(diff_s - hours * 3600) <= 60
+                if diff_s > 120 and not tz_artifact:
+                    evidence = (f"embedded EXIF date {model.iso(a.exif_date, a.tz_offset)} "
+                                f"differs from the shown date "
+                                f"{model.iso(a.date, a.tz_offset)}")
+                    finding = _finding(a, "date_mismatch", a.exif_date, 0.5, evidence)
 
         if finding is not None:
             out.append(finding)
