@@ -28,8 +28,8 @@ def test_plan_counts_without_tools():
     photos = make_fixture.plan()
     assert len(photos) == 137
     planted = [(p.relpath, issue) for p in photos for issue, _ in p.planted]
-    assert len(planted) == 29
-    assert len({rel for rel, _ in planted}) == 29
+    assert len(planted) == 54
+    assert len({rel for rel, _ in planted}) == 54
     assert len({p.relpath for p in photos}) == len(photos)
 
 
@@ -40,10 +40,19 @@ def test_build_fixture(tmp_path):
     truth = make_fixture.build(outdir)
     files = [p for p in outdir.rglob("*") if p.is_file()]
     assert len(files) == truth["files"] == 137
-    assert truth["clean_count"] == 108
+    assert truth["clean_count"] == 83
     on_disk = json.loads((tmp_path / "fx.truth.json").read_text())
     assert on_disk == truth
     assert not (outdir / "fx.truth.json").exists()
+
+    # GPS-less trip Canon photo with a located iPhone neighbour is planted.
+    canon_entry = next(e for e in truth["planted"] if e["asset_id"] == "trip/IMG_1001.jpg")
+    assert canon_entry["issue"] == "location_missing"
+    assert canon_entry["note"] == "gps-less camera"
+    assert "GPSLatitude" not in exif(outdir / "trip/IMG_1001.jpg", "GPSLatitude")
+    # Party Canon photos are not planted for location (shifted clock hides nearness).
+    assert not any(e["asset_id"].startswith("party/IMG_2") and e["issue"] == "location_missing"
+                   for e in truth["planted"])
 
     # Planted value: misc/IMG_0555.jpg, GPS clock 5h37m off; proposed date
     # is GPS UTC minus 7 h.

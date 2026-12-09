@@ -49,6 +49,7 @@ class Photo:
     mtime: datetime | None = None     # file modification time, naive local
     # Planted errors: list of (issue, proposed) pairs. Empty for clean files.
     planted: list[tuple[str, dict | None]] = field(default_factory=list)
+    note: str | None = None           # optional extra key copied into the truth entry
 
     @property
     def group(self) -> str:
@@ -156,16 +157,36 @@ def plan_trip(rng: random.Random) -> list[Photo]:
         photos.append(photo)
 
     # Canon S95 with the correct clock, interleaved (+2 min) with the iPhone.
+    # It has no GPS, but a located iPhone shot within 15 min makes it
+    # location_missing by the spec (same event, neighbour has a location).
+    # Neighbours with planted GPS errors (missing, invalid, outlier) don't count.
+    excluded = missing_gps | {invalid_lat, outlier}
+    located = [(t, i) for i, t in enumerate(times) if i not in excluded]
     canon_n = 1001
     for i, t in enumerate(times):
         if i % 6 == 5:
             continue
         ct = t + timedelta(minutes=2)
-        photos.append(Photo(
+        photo = Photo(
             f"trip/IMG_{canon_n:04d}.jpg", color=rng.choice(PALETTE),
-            tags={**CANON, "DateTimeOriginal": exif_dt(ct)}, mtime=ct))
+            tags={**CANON, "DateTimeOriginal": exif_dt(ct)}, mtime=ct)
+        nb = nearest_located(ct, located)
+        if nb is not None:
+            lat, lon = yosemite_fix(nb)
+            photo.planted.append(("location_missing", {"lat": lat, "lon": lon}))
+            photo.note = "gps-less camera"
+        photos.append(photo)
         canon_n += 1
     return photos
+
+
+def nearest_located(t: datetime, located: list[tuple[datetime, int]],
+                    window: timedelta = timedelta(minutes=15)) -> int | None:
+    """Index of the located photo closest in time to t, if within `window`."""
+    if not located:
+        return None
+    tt, idx = min(located, key=lambda v: abs(v[0] - t))
+    return idx if abs(tt - t) <= window else None
 
 
 def plan_old(rng: random.Random) -> list[Photo]:
@@ -366,7 +387,10 @@ def truth_for(photos: list[Photo]) -> dict:
     planted = []
     for p in photos:
         for issue, proposed in p.planted:
-            planted.append({"asset_id": p.relpath, "issue": issue, "proposed": proposed})
+            entry = {"asset_id": p.relpath, "issue": issue, "proposed": proposed}
+            if p.note:
+                entry["note"] = p.note
+            planted.append(entry)
     planted_ids = {e["asset_id"] for e in planted}
     total = len(photos)
     return {"planted": planted, "clean_count": total - len(planted_ids), "files": total}
