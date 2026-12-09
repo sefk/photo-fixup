@@ -442,7 +442,7 @@ def test_shifted_interleaving_run_is_shifted_back():
     assert {f.group for f in findings} == {"shift-interleave-Canon PowerShot S95-20150601"}
     for i, f in enumerate(findings):
         assert f.issue == "date_shifted"
-        assert f.confidence == 0.75
+        assert f.confidence == 0.7
         assert f.asset_id == canon[i].asset_id
         assert f.proposed["date"] == (datetime(2015, 6, 1, 10, 5)
                                       + timedelta(minutes=10 * i)).isoformat()
@@ -470,6 +470,49 @@ def test_shifted_isolated_day_is_not_flagged():
     # 8 Canon photos on a day with no trusted photos at all
     other_day = _interleave(first=datetime(2015, 6, 2, 1, 5, 0))
     assert detect(other_day + _iphones(), NOW) == []
+
+
+def test_shifted_interleave_home_many_matching_shifts_is_not_flagged():
+    # Phone photos every 15 min all day, a camera run at night: many hour
+    # shifts land the camera run inside the phone's day, so no single shift
+    # stands out -- that is a run at home, not a clock error.
+    phones = [mk(name=f"iPhone {i}.jpg",
+                 date=datetime(2015, 6, 1, 8, 0, 0) + timedelta(minutes=15 * i),
+                 make="Apple", model="iPhone 4") for i in range(57)]
+    canon = _interleave(count=8, first=datetime(2015, 6, 1, 1, 0, 0), step=600)
+    assert detect(canon + phones, NOW_LATER) == []
+
+
+def _two_phone_days():
+    return (_iphones(first=datetime(2015, 6, 1, 10, 0, 0))
+            + _iphones(first=datetime(2015, 6, 11, 10, 0, 0)))
+
+
+def test_shifted_interleave_contradicting_shifts_of_one_device_are_dropped():
+    # Two camera runs 10 days apart: one 9 h behind the phone runs, one 3 h
+    # behind. A real clock error does not jump around like that: both dropped.
+    run9 = _interleave(count=9, first=datetime(2015, 6, 1, 1, 5, 0), step=600,
+                       prefix="IMG_1")
+    run3 = _interleave(count=9, first=datetime(2015, 6, 11, 7, 5, 0), step=600,
+                       prefix="IMG_2")
+    findings = detect(run9 + run3 + _two_phone_days(), NOW_LATER)
+    assert not [f for f in findings if f.issue == "date_shifted"]
+
+
+def test_shifted_interleave_agreeing_shifts_of_one_device_are_kept():
+    # Two camera runs 10 days apart, both 9 h behind the phone runs: a single
+    # clock error, so both kept.
+    run9 = _interleave(count=9, first=datetime(2015, 6, 1, 1, 5, 0), step=600,
+                       prefix="IMG_1")
+    run9b = _interleave(count=9, first=datetime(2015, 6, 11, 1, 5, 0), step=600,
+                        prefix="IMG_2")
+    findings = detect(run9 + run9b + _two_phone_days(), NOW_LATER)
+    shifted = [f for f in findings if f.issue == "date_shifted"]
+    assert len(shifted) == 18
+    assert {f.group for f in shifted} == {
+        "shift-interleave-Canon PowerShot S95-20150601",
+        "shift-interleave-Canon PowerShot S95-20150611",
+    }
 
 
 def test_detect_20k_assets_is_fast():
@@ -521,6 +564,21 @@ def test_shifted_sequence_block_is_shifted():
     assert findings[0].evidence == (
         "IMG_0011.jpg..IMG_0013.jpg jump 9h 00m back from IMG_0010.jpg and "
         "forward again at IMG_0014.jpg")
+
+
+def test_shifted_sequence_block_on_a_phone_is_ignored():
+    # Signal C skips phone makes: the phone's IMG_ counter is reused by saved
+    # or imported images, so a block looks like a clock shift but is not one.
+    photos = _seq_photos(early=(11, 12, 13), make="Apple", model="iPhone 4S")
+    assert [f for f in detect(photos, NOW) if f.issue == "date_shifted"] == []
+
+
+def test_shifted_sequence_block_on_a_camera_is_still_flagged():
+    # the same case with make="Canon": still a clock shift
+    photos = _seq_photos(early=(11, 12, 13), make="Canon",
+                         model="Canon PowerShot S95")
+    findings = detect(photos, NOW)
+    assert len([f for f in findings if f.issue == "date_shifted"]) == 3
 
 
 def test_shifted_sequence_block_of_60_photos_is_not_a_block():

@@ -145,3 +145,14 @@ added GPS removed), `undo` again -> 0. 200 tests pass.
 - qwen/qwen4-35b-a3b, 18:02–18:11 (8.7 min, --thinking low), 1 round.
   Accepted as is. 209 tests pass; demo fixture still 1.0/1.0. The worker
   rightly replaced one old test that the new rule 4 contradicts.
+
+### T11 shift consistency (briefs/T11-shift-consistency.md)
+- 18:13 spot check (metadata only): signal B's Nikon D5000 runs needed
+  shifts of 1, 3 and 9 h within three weeks, with phone and camera both on
+  Pacific time, so they are chance matches against a dense phone timeline,
+  not clock errors. Signal C's remaining blocks were all on iPhones (saved
+  or imported images reusing the IMG counter).
+- qwen/qwen4-35b-a3b, 18:16–18:21 (5.0 min, --thinking low), 1 round.
+  Accepted as is. 214 tests pass; demo fixture still 1.0/1.0. The worker
+  noted honestly that the new contrast test also passes without the new
+  rule.

@@ -515,9 +515,12 @@ def _count_interleaved(shifted: list[datetime], others) -> tuple[int, str, int]:
     return 0, "", 0
 
 
-def _interleave_run(run: list[tuple[datetime, Asset]], others) -> list[Finding] | None:
-    """One date_shifted finding per asset of a run that interleaves with a
-    trusted device's photos, or None when the run does not prove a shift."""
+def _interleave_run(
+    run: list[tuple[datetime, Asset]], others
+) -> tuple[int, list[Finding]] | None:
+    """(shift in seconds, one date_shifted finding per asset) for a run that
+    interleaves with a trusted device's photos, or None when the run does not
+    prove a shift."""
     times = [dt for dt, _ in run]
     scores = [(s, _count_interleaved([t + timedelta(seconds=s) for t in times], others)[0])
               for s in _SHIFTS_TO_TRY]
@@ -528,8 +531,12 @@ def _interleave_run(run: list[tuple[datetime, Asset]], others) -> list[Finding] 
     # uniqueness only against shifts at least 2 h away from the best one.
     second_n = max((n for s, n in scores[1:] if abs(s - best_s) >= 7200), default=0)
     unshifted = _count_interleaved(times, others)[0]
+    # Contrast: a real clock error stands out against the other tried shifts,
+    # where a dense phone timeline matches many of them at home. m(S*) must be
+    # at least 3 times the mean of m(S) for the other shifts (0.5 floor).
+    mean_other = max(0.5, sum(n for _, n in scores[1:]) / len(scores[1:]))
     if not (best_n >= max(5, 0.6 * len(run)) and unshifted <= 0.2 * len(run)
-            and second_n < 0.6 * best_n):
+            and second_n < 0.6 * best_n and best_n >= 3 * mean_other):
         return None
     _, device, n_matched = _count_interleaved(
         [t + timedelta(seconds=best_s) for t in times], others)
@@ -539,8 +546,10 @@ def _interleave_run(run: list[tuple[datetime, Asset]], others) -> list[Finding] 
                 f"shifted {_hours_text(best_s)} they interleave with {n_matched} photos from "
                 f"{device} (trusted clock)")
     group = f"shift-interleave-{run[0][1].device}-{run[0][0]:%Y%m%d}"
-    return [_finding(a, "date_shifted", dt + timedelta(seconds=best_s), 0.75, evidence, group=group)
-            for dt, a in run]
+    findings = [_finding(a, "date_shifted", dt + timedelta(seconds=best_s), 0.7, evidence,
+                         group=group)
+                for dt, a in run]
+    return best_s, findings
 
 
 def _shift_interleave(
@@ -574,12 +583,22 @@ def _shift_interleave(
             continue
         if device == "unknown":
             continue  # no make/model lumps different cameras together
+        cand: list[tuple[datetime, int, list[Finding]]] = []
         for run in _date_runs(assets):
             if len(run) < 5 or any(_is_trusted(a) for _, a in run):
                 continue
             found = _interleave_run(run, others)
-            if found:
-                out += found
+            if found is not None:
+                cand.append((run[0][0], found[0], found[1]))
+        # A real clock error is one per device: drop a candidate run when
+        # another candidate run of the same device within 90 days (first date
+        # to first date) has a different shift. Runs that agree, or have no
+        # other candidates within 90 days, are kept.
+        for first_dt, s, findings in cand:
+            if any(abs((other_dt - first_dt).total_seconds()) <= 90 * 86400
+                   and other_s != s for other_dt, other_s, _ in cand):
+                continue
+            out += findings
     return out
 
 
@@ -661,7 +680,7 @@ def _shift_sequence(
         index = build_sequence_index(all_assets, now)
     considered = {a.asset_id for a in candidates
                   if not a.is_scan and a.date_source != "file" and a.date is not None
-                  and a.device != "unknown"}
+                  and a.device != "unknown" and not _is_phone_make(a.make)}
     if not considered:
         return []
 
