@@ -14,6 +14,7 @@ Orchestrator: Claude Opus 5.5. Worker: `qwen3.8-flash-next@q8_0` via `local-agen
 | 1 | 01-scan-core | qwen3.8-flash-next@q8_0 | 16:20 | 12 | 1 | accepted as is (14 tests pass) | none |
 | 2 | 02-date-checks | qwen3.8-flash-next@q8_0 | 16:33 | 26 | 1 | accepted as is (143 tests pass; it also updated test_cli for the new date_missing finding, correctly) | none |
 | 3 | 03-date-shift | qwen3.8-flash-next@q8_0 | 17:03 | 18 | 1 | FAILED: no code written; 18 min of reading/thinking then `UND_ERR_SOCKET`. Re-briefed as 03b (work incrementally) | none |
+| 4 | 03b-date-shift-retry | qwen3.8-flash-next@q8_0 | 17:24 | 16 | 1 | accepted as is (175 tests). Worker correctly flagged two test bullets in my brief that contradicted the brief's own rules (7h20m sits exactly on the 300 s threshold; 8 h is the smallest fitting shift, not 9 h) and resolved them in favour of the rules | none |
 
 ## Orchestrator-written code
 
