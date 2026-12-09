@@ -111,3 +111,11 @@ Use the existing `mk` helper. At least:
   helper (e.g. move the err computation into a function both use).
 - No I/O, no third-party packages, no network, no git commands that change state.
 - Never read or write under `/Volumes/ext1/Photos Library.photoslibrary` or `../data`.
+
+## Work in small steps
+
+A previous attempt died while generating one very large file write. Edit
+`detect_dates.py` in small pieces (one function per edit, never rewrite the
+whole file), and run the tests after each step: (1) the sequence index,
+(2) signal A + its tests, (3) signal B + tests, (4) signal C + tests,
+(5) performance test.
