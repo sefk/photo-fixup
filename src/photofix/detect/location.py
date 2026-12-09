@@ -73,6 +73,27 @@ def _current(a: Asset) -> dict:
 _Loc = tuple[float, float, float, Asset]
 
 
+def _real_gap(p: _Loc, q: _Loc) -> float:
+    """Seconds from p to q (q - p), in UTC when both offsets are known.
+
+    Naive local times from different timezones are not the same clock; with an
+    unknown offset on either side the naive difference is all we have.
+    """
+    op, oq = p[3].tz_offset, q[3].tz_offset
+    gap = q[0] - p[0]
+    if op is not None and oq is not None:
+        gap -= oq - op
+    return gap
+
+
+def _tz_foreign(tz: int | None, others: list[_Loc]) -> bool:
+    """True if `tz` is known and every neighbour with a known offset differs."""
+    if tz is None:
+        return False
+    known = [x[3].tz_offset for x in others if x[3].tz_offset is not None]
+    return bool(known) and all(k != tz for k in known)
+
+
 def _dist(p: _Loc, q: _Loc) -> float:
     return haversine_km(p[1], p[2], q[1], q[2])
 
@@ -117,12 +138,19 @@ def _event_group(first: _Loc) -> str:
     return f"event-{first[3].date:%Y-%m-%d-%H}"
 
 
-def _neighbour_fix(t: float, ts: list[float], locs: list[_Loc]) -> dict | None:
-    """Location proposed for an asset at time `t` from nearby located photos."""
+def _neighbour_fix(t: float, ts: list[float], locs: list[_Loc],
+                   tz: int | None = None) -> dict | None:
+    """Location proposed for an asset at time `t` from nearby located photos.
+
+`tz` is the asset's UTC offset when known; if every neighbour with a known
+offset has a different one, there is no proposal.
+"""
     before, after = _neighbours(t, ts, locs, MISSING_WINDOW_S)
     allnb = before + after
     if not allnb:
         return None
+    if _tz_foreign(tz, allnb):
+        return None   # taken in another timezone: not the same moment
     if _spread(allnb) > DISAGREE_KM:
         return None
 
@@ -176,7 +204,8 @@ def _detect_invalid(assets, ts, locs):
         if not a.has_location or valid(a.lat, a.lon):
             continue
         reason = _invalid_reason(a)
-        fix = _neighbour_fix(_ts(a.date), ts, locs) if _trusted(a) else None
+        fix = (_neighbour_fix(_ts(a.date), ts, locs, a.tz_offset)
+               if _trusted(a) else None)
         if fix:
             out.append(Finding(
                 a.asset_id, a.path, "location_invalid", _current(a),
@@ -249,9 +278,11 @@ def _detect_outliers(locs: list[_Loc], ts: list[float] | None = None) -> list[Fi
     out = []
     for i in range(1, len(locs) - 1):
         a, p, b = locs[i - 1], locs[i], locs[i + 1]
-        ga, gb = p[0] - a[0], b[0] - p[0]
-        if ga > OUTLIER_WINDOW_S or gb > OUTLIER_WINDOW_S:
+        ga, gb = _real_gap(a, p), _real_gap(p, b)
+        if not (0 <= ga <= OUTLIER_WINDOW_S and 0 <= gb <= OUTLIER_WINDOW_S):
             continue
+        if _tz_foreign(p[3].tz_offset, [a, b]):
+            continue   # P was shot in another timezone than both neighbours
         if _dist(a, b) >= AB_MAX_KM:
             continue
         dap, dpb = _dist(a, p), _dist(p, b)
@@ -297,7 +328,7 @@ def _detect_missing(trusted: list[Asset], ts, locs, skip: set[str],
             continue
         if a.has_location:   # invalid: handled by _detect_invalid
             continue
-        fix = _neighbour_fix(_ts(a.date), ts, locs)
+        fix = _neighbour_fix(_ts(a.date), ts, locs, a.tz_offset)
         if not fix:
             continue
         conf, evidence = fix["conf"], f"No location; {fix['text']}"

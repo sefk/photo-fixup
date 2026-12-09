@@ -138,7 +138,7 @@ def test_default_run_gets_group():
 
 def test_future_date():
     f = one([mk("IMG_0001.JPG", datetime(2031, 1, 1, 0, 0, 0), **IPHONE)], "date_implausible")
-    assert "after the current time" in f.evidence
+    assert "is in the future" in f.evidence
     assert f.group is None
     # within a day of now is fine
     assert run([mk("IMG_0002.JPG", datetime(2026, 12, 9, 6, 0, 0), **IPHONE)]) == []

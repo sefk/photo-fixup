@@ -121,7 +121,7 @@ def _implausible(a: Asset, now: datetime, cam_dates: dict[str, list[datetime]],
     if d is None:
         return None
     if d > now + DAY:
-        return _Imp("future", f"date {_fmt(d)} is after the current time {_fmt(now)}")
+        return _Imp("future", f"date {_fmt(d)} is in the future (after today, {now:%Y-%m-%d})")
     if a.is_scan:
         return None
     default = _default_stamp(d, a.tz_offset)

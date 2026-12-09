@@ -20,7 +20,7 @@ JFK = (40.6413, -73.7781)
 
 
 def mk(name, minutes, loc=None, *, cam="iPhone 6", meta=True, screenshot=False,
-       scan=False, date=None, seconds=0):
+       scan=False, date=None, seconds=0, tz=None):
     d = date or (T0 + timedelta(minutes=minutes, seconds=seconds))
     return Asset(
         asset_id=name, path=f"/x/{name}.jpg", filename=f"{name}.jpg",
@@ -28,7 +28,7 @@ def mk(name, minutes, loc=None, *, cam="iPhone 6", meta=True, screenshot=False,
         model=cam if "iPhone" in cam else cam,
         date=d, date_from_metadata=meta,
         lat=loc[0] if loc else None, lon=loc[1] if loc else None,
-        is_screenshot=screenshot, is_scan=scan)
+        is_screenshot=screenshot, is_scan=scan, tz_offset=tz)
 
 
 def by_id(findings):
@@ -513,6 +513,101 @@ def test_invalid_findings_not_capped_for_gpsless_camera():
               mk("b", 5, YOSEMITE)]
     f = by_id(detect(assets, NOW))["p"]
     assert f.issue == "location_invalid" and f.confidence == 0.8
+
+
+# ------------------------------------------------ timezones (round 4)
+
+PDT, CEST, EEST, EDT = -7 * 3600, 2 * 3600, 3 * 3600, -4 * 3600
+ATHENS = (35.3391, 25.1333)
+
+
+def test_outlier_other_timezone_is_not_flagged():
+    # P in Greece (+03:00) at 17:52 local; neighbours at ~17:08 / 18:22 local in
+    # California (-07:00): in real time they are 10 h apart
+    assets = [mk("a", -44, SF, tz=PDT, cam="iPhone 15 Pro"),
+              mk("p", 0, ATHENS, tz=EEST, cam="iPhone 15 Pro"),
+              mk("b", 30, near(SF), tz=PDT, cam="iPhone 15 Pro")]
+    assert detect(assets, NOW) == []
+
+
+def test_outlier_same_naive_clock_still_flagged_when_offsets_agree():
+    assets = [mk("a", -10, SF, tz=PDT), mk("p", 0, DENVER, tz=PDT),
+              mk("b", 10, SF, tz=PDT)]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+
+
+def test_outlier_utc_gap_over_window_is_not_flagged():
+    # P's tz differs from A's but equals B's; A is 10 h away in UTC
+    assets = [mk("a", -10, SF, tz=PDT), mk("p", 0, DENVER, tz=EEST),
+              mk("b", 10, SF, tz=EEST)]
+    assert detect(assets, NOW) == []
+
+
+def test_outlier_uses_utc_gap_for_speed():
+    # A is in a timezone 2 h ahead: naive gap 10 min, real gap 130 min
+    # (> 2 h window) -> no finding; naive gaps alone would have flagged it
+    assets = [mk("a", -10, SF, tz=-5 * 3600), mk("p", 0, DENVER, tz=-7 * 3600),
+              mk("b", 10, SF, tz=-7 * 3600)]
+    assert detect(assets, NOW) == []
+    # with the same offsets on both sides the naive result is unchanged
+    assets = [mk("a", -10, SF, tz=PDT), mk("p", 0, DENVER, tz=PDT),
+              mk("b", 10, SF, tz=PDT)]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+
+
+def test_outlier_p_offset_differing_from_both_neighbours_not_flagged():
+    assets = [mk("a", -10, SF, tz=PDT), mk("p", 0, DENVER, tz=EDT),
+              mk("b", 10, SF, tz=PDT + 0)]
+    assert detect(assets, NOW) == []
+
+
+def test_outlier_unknown_offsets_fall_back_to_naive():
+    assets = [mk("a", -10, SF), mk("p", 0, DENVER, tz=PDT), mk("b", 10, SF)]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+    assets = [mk("a", -10, SF, tz=PDT), mk("p", 0, DENVER), mk("b", 10, SF, tz=PDT)]
+    assert detect(assets, NOW)[0].issue == "location_outlier"
+
+
+def test_missing_in_other_timezone_is_skipped():
+    assets = [mk("a", -5, YOSEMITE, tz=PDT), mk("p", 0, tz=CEST),
+              mk("b", 5, YOSEMITE, tz=PDT)]
+    assert detect(assets, NOW) == []
+
+
+def test_missing_same_timezone_found():
+    assets = [mk("a", -5, YOSEMITE, tz=PDT), mk("p", 0, tz=PDT),
+              mk("b", 5, YOSEMITE, tz=PDT)]
+    assert detect(assets, NOW)[0].issue == "location_missing"
+
+
+def test_missing_matches_if_any_known_neighbour_shares_the_offset():
+    assets = [mk("a", -5, YOSEMITE, tz=CEST), mk("p", 0, tz=PDT),
+              mk("b", 5, YOSEMITE, tz=PDT)]
+    assert detect(assets, NOW)[0].issue == "location_missing"
+
+
+def test_missing_fixture_like_mix_phone_with_offset_camera_without():
+    # folder mode: iPhone photos carry an offset, the Canon has none
+    assets = [mk("ph1", -6, YOSEMITE, tz=PDT, cam="iPhone 6"),
+              mk("cam", 0, cam="Canon PowerShot S95"),
+              mk("ph2", 6, near(YOSEMITE), tz=PDT, cam="iPhone 6"),
+              mk("ph3", 400, SF, tz=PDT, cam="iPhone 6")]
+    fs = [f for f in detect(assets, NOW) if f.asset_id == "cam"]
+    assert len(fs) == 1 and fs[0].issue == "location_missing"
+    # and the other way round: a phone without a recorded offset
+    assets = [mk("c1", -6, YOSEMITE, cam="Pixel 7"),
+              mk("p", 0, tz=PDT, cam="iPhone 6"),
+              mk("c2", 6, YOSEMITE, cam="Pixel 7"),
+              mk("far", 400, SF, tz=PDT, cam="iPhone 6")]
+    fs = [f for f in detect(assets, NOW) if f.asset_id == "p"]
+    assert len(fs) == 1
+
+
+def test_invalid_proposal_skipped_when_neighbours_in_other_timezone():
+    assets = [mk("a", -5, YOSEMITE, tz=PDT), mk("p", 0, (95.5, 0.0), tz=CEST),
+              mk("b", 5, YOSEMITE, tz=PDT)]
+    f = by_id(detect(assets, NOW))["p"]
+    assert f.issue == "location_invalid" and f.proposed is None
 
 
 # ---------------------------------------------------------------- perf

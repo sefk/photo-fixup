@@ -27,6 +27,7 @@ Times are local (PST), 2026-12-08.
 | photofix/model.py | 116 | shared data contract (Asset, Finding, ids) so 8 workers can build in parallel |
 | photofix/decisions.py | 40 | decisions.json contract shared by review and apply (parallel workers) |
 | src/photofix/review_static/app.js | 1 (token) | stray "null" in detail panel; cheaper than a round trip |
+| src/photofix/detect/dates.py + test | 2 | future-date evidence embedded the current minute → findings not stable across reruns (flaky e2e); 2-line fix |
 
 ## Phase: build — 16:25 →
 
@@ -86,3 +87,4 @@ Fresh fixture, folder mode, all via `./photofix`:
 - Found one UI bug (stray "null" text in the detail panel: `replaceChildren`
   stringifies null). Fixed myself: 1 token in review_static/app.js:233.
 | T1c shifted neighbour distance (B4 round 4) | sonnet | 16:43 | 16:44 | ~1 | 4 | accepted; Method C neighbours must be within 20 file numbers; snapshot 84 → 34 (7 groups) | none |
+| T3c location timezones (B5 round 4) | sonnet | 16:43 | 16:46 | 3.3 | 4 | accepted; UTC gaps when offsets known, other-timezone candidates skipped; snapshot outliers 25 → 6, missing 3,206 → 3,127; fixture unchanged (P 1.00 / R 0.98). Reported a flaky e2e test it traced to time-of-day in dates evidence | none |
