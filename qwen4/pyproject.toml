@@ -1,0 +1,18 @@
+[project]
+name = "photofix"
+version = "0.1.0"
+description = "Find and repair photo metadata errors"
+requires-python = ">=3.11"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
