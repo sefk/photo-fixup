@@ -1,0 +1,4 @@
+#!/bin/sh
+# photofix: run from any directory.
+DIR=$(cd "$(dirname "$0")" && pwd -P)
+exec uv run --quiet --project "$DIR" python -m photofix "$@"
