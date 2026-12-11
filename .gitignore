@@ -1,6 +1,2 @@
 data/
 .tmp/
-# each team is its own git repo during the contest
-claude/
-qwen4/
-flash/
