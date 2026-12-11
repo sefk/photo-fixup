@@ -91,16 +91,22 @@ snapshot only, because their sessions were blocked from the library volume.
 
 ## State of each sub-project
 
-Each team directory is its own local git repo, ignored by this one. None has
-a remote. Each holds `REPORT.md` (architecture, how to run, self-assessment),
-`CONTEST_LOG.md` (every worker task and orchestrator fix), `briefs/`, and a
-git-ignored `out/library/` with the real findings.
+Each team built in its own git repo during the contest. On 2026-12-11 the
+three were folded into this repo as `claude/`, `qwen4/` and `flash/`, each by
+a merge commit that keeps the team's history. Those older commits have their
+paths at the repo root, so `git log -- claude/src` stops at the fold; use
+`git log <fold-commit>^2` to read a team's history. The original git
+directories are kept in the git-ignored `.tmp/team-git-backup/`.
+
+Each directory holds `REPORT.md` (architecture, how to run,
+self-assessment), `CONTEST_LOG.md` (every worker task and orchestrator fix),
+`briefs/`, and a git-ignored `out/library/` with the real findings.
 
 | | `claude` | `qwen4` | `flash` |
 |---|---|---|---|
-| Head commit | `62034e5` | `671a070` | `977c0d1` |
+| Fold commit | `162c324` | `26ebeac` | `d0834b0` |
+| Team head before the fold | `62034e5` | `671a070` | `977c0d1` |
 | Commits | 17 | 29 | 41 |
-| Working tree | clean (`DONE` untracked) | clean | clean (`DONE` untracked) |
 | Library findings | `out/library/` | `out/library/` (run 3) | `out/library/`, `out/library-noexif/` |
 
 Known defects, none fixed:
