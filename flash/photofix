@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wrapper: run the photofix CLI from this checkout with uv.
+here="$(cd "$(dirname "$0")" && pwd)"
+exec uv run --quiet --project "$here" python -m photofix.cli "$@"
